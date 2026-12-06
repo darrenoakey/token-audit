@@ -475,3 +475,16 @@ measured mechanism, not a measured token saving, until the next audit shows the 
 ## Database reads: `db-skim` replaces raw `psql -c` (~/bin, tests in ~/bin/tests/test_db_skim.py)
 
 Raw `psql` output was unbounded and the audit classified it `shell:other`; the audited conversation conv-e93d357a8bccd38f ran 115 psql-like calls returning 282k chars. Use `~/bin/db-skim 'SQL' ...` (read-only, per-result cap, exact drill logs, errors kept, exit 1 on any ERROR). `psql` is now labelled `shell:psql` (raw) and `db-skim` counts as bounded adoption.
+
+## Identical failing-call loops are stopped (agentd3, PR #1987, released v1429)
+
+The audit of 7 Dec 2026 showed `task_fully_completed` as a top repeated-input tool. The
+cause was one rejected summary re-sent unchanged: in 60 conversations, seven runs of
+identical failed calls lasted 9 to 297 attempts, while 15 others ended at two or three.
+`internal/pig/repeatguard.go` now ends the turn at the eighth consecutive identical
+failure. It deliberately leaves tool results unedited: appending a warning to them broke
+Nanny's native stall-detection tests in `internal/engine`, which `internal/pig` tests
+alone do not catch.
+
+When auditing, treat longer runs after v1429 as either a daemon restart resetting the
+count or non-consecutive repeats, and inspect the events before proposing a change.
