@@ -34,7 +34,9 @@ Candidates require inspection before claiming actual savings. Coding and debuggi
 Conversation listing defaults to created_at ordering, so the audit explicitly requests
 `sort=updated_at&order=desc` and includes archived conversations. Offset pages are checked for duplicate
 identities and increasing timestamps. Moving pagination fails closed instead of silently dropping records.
-Events use seq/next_after and an empty terminal page. Detail last_seq provides a completeness high-water mark.
+Events use seq/next_after and are fetched exactly for seq 1..last_seq from the detail snapshot; page limits
+never cross that bound, so requests and memory scale with the snapshot instead of a fixed global cap
+(completed histories above 249k events exist). An early empty page fails closed as incomplete.
 Current tool terminals are `tool.completed`, with `tool.finished` and `tool.failed` also recognized.
 Pairing uses tool_call_id. `tool.output` chunks are not counted again when a final terminal output exists.
 Pig's `tool.requested` transcript event precedes `tool.started`; it is ignored only when the start
@@ -55,7 +57,7 @@ The deterministic gate works from any directory:
 ~/.agents/skills/token-audit/scripts/run check
 ```
 
-It runs plain Ruff lint, Ruff format validation, and all six live integration tests from the script root.
+It runs plain Ruff lint, Ruff format validation, and all live integration tests from the script root.
 `pyproject.toml` fixes line length, first-party imports, test discovery, strict warnings, and a 30-second
 per-test timeout. No lint rules are disabled. The lower-level commands from this directory are:
 
