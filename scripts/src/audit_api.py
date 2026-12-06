@@ -84,21 +84,26 @@ def detail(api, conversation):
 
 # ##################################################################
 # event pagination
-# Drain to an empty page and prove that the captured high-water mark was reached.
+# Fetch exactly seq 1..last_seq; the captured snapshot bounds requests and memory, not a fixed cap.
 def events(api, conversation, last_seq, page_size=1000):
+    if not isinstance(last_seq, int) or isinstance(last_seq, bool) or last_seq < 0:
+        raise ValueError(f"Invalid last_seq for {conversation}: {last_seq!r}")
+    if not isinstance(page_size, int) or isinstance(page_size, bool) or page_size < 1:
+        raise ValueError(f"Invalid page_size for {conversation}: {page_size!r}")
     after, rows = 0, []
     path = "/v1/conversations/" + urllib.parse.quote(conversation, safe="") + "/events"
-    while len(rows) <= 200000:
-        page = get(api, f"{path}?limit={page_size}&after={after}")
+    while after < last_seq:
+        limit = min(page_size, last_seq - after)
+        page = get(api, f"{path}?limit={limit}&after={after}")
         chunk, cursor = page.get("events"), page.get("next_after")
         if page.get("conversation_id") != conversation or not isinstance(chunk, list) or not isinstance(cursor, int):
             raise ValueError(f"Malformed event page for {conversation} after {after}")
         if not chunk:
             if cursor != after:
                 raise ValueError(f"Invalid empty-page cursor for {conversation} after {after}")
-            if after < last_seq:
-                raise ValueError(f"Incomplete events for {conversation}: reached {after}, expected {last_seq}")
-            return rows
+            raise ValueError(f"Incomplete events for {conversation}: reached {after}, expected {last_seq}")
+        if len(chunk) > limit:
+            raise ValueError(f"Oversized event page for {conversation} after {after}")
         for event in chunk:
             if not isinstance(event, dict) or not isinstance(event.get("seq"), int) or event["seq"] != after + 1:
                 raise ValueError(f"Non-increasing event sequence for {conversation} after {after}")
@@ -108,4 +113,4 @@ def events(api, conversation, last_seq, page_size=1000):
             rows.append(event)
         if cursor != after:
             raise ValueError(f"Invalid next_after for {conversation} at {after}")
-    raise ValueError(f"Event pagination exceeded safety bound for {conversation} at {after}")
+    return rows

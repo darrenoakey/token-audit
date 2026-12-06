@@ -14,15 +14,34 @@ def test_live_pagination():
     assert recent[0]["updated_at"] >= recent[1]["updated_at"]
     skipped = api.conversations(BASE, 1, recent[0]["id"], page_size=2)
     assert skipped[0]["id"] == recent[1]["id"]
-    detail = api.detail(BASE, recent[0]["id"])
-    # Scale the small page so a 20k-event history is ~25 requests, not ~1,200; still multi-page.
-    small_page = max(17, detail["last_seq"] // 25)
-    small = api.events(BASE, detail["id"], detail["last_seq"], page_size=small_page)
+    # A stable completed snapshot of moderate size keeps two full drains inside the per-test timeout;
+    # the newest conversation may be running and hold hundreds of thousands of events.
+    candidates = api.conversations(BASE, 100, "", page_size=100)
+    stable = [row for row in candidates if row.get("completed") is True and 50 <= row.get("last_seq", 0) <= 20000]
+    assert stable, "no completed conversation with 50..20000 events among the 100 most recent"
+    detail = api.detail(BASE, stable[0]["id"])
+    small = api.events(BASE, detail["id"], detail["last_seq"], page_size=max(17, detail["last_seq"] // 25))
     large = api.events(BASE, detail["id"], detail["last_seq"])
     assert small == large
-    assert small[-1]["seq"] >= detail["last_seq"]
+    assert [event["seq"] for event in small] == list(range(1, detail["last_seq"] + 1))
     with pytest.raises(ValueError, match="Incomplete events"):
-        api.events(BASE, detail["id"], small[-1]["seq"] + 1)
+        api.events(BASE, detail["id"], detail["last_seq"] + 1)
+
+
+# ##################################################################
+# snapshot bound
+# The largest recent history is read only up to the requested snapshot, never to a fixed global cap.
+def test_live_snapshot_bound():
+    largest = max(api.conversations(BASE, 100, "", page_size=100), key=lambda row: row.get("last_seq", 0))
+    bound = min(largest["last_seq"], 2500)
+    rows = api.events(BASE, largest["id"], bound, page_size=1000)
+    assert [event["seq"] for event in rows] == list(range(1, bound + 1))
+    assert api.events(BASE, largest["id"], 0) == []
+    for invalid in (-1, True, "10"):
+        with pytest.raises(ValueError, match="Invalid last_seq"):
+            api.events(BASE, largest["id"], invalid)
+    with pytest.raises(ValueError, match="Invalid page_size"):
+        api.events(BASE, largest["id"], 1, page_size=0)
 
 
 # ##################################################################
