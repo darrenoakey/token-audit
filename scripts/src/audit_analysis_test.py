@@ -211,19 +211,42 @@ def test_git_skim_is_counted_against_read_only_git_calls():
 
 
 # ##################################################################
+# live conversation selection
+# Reject large snapshots before fetching events; never truncate a selected stream.
+def representative_live_conversation():
+    candidate_limit, event_limit = 20, 1000
+    for candidate in api.conversations(BASE, candidate_limit, ""):
+        conversation = candidate["id"]
+        detail = api.detail(BASE, conversation)
+        if not 0 < detail["last_seq"] <= event_limit:
+            continue
+        events = api.events(BASE, conversation, detail["last_seq"])
+        # Select on recorded evidence, not audit output, so regressions cannot make us skip a candidate.
+        starts = [event["data"] for event in events if event["type"] == "tool.started"]
+        terminal_ids = {event["data"].get("tool_call_id") for event in events if event["type"] in analysis.TERMINALS}
+        if (
+            len(starts) >= 3
+            and any(start.get("name") in {"bash", "read"} for start in starts)
+            and any(start.get("tool_call_id") and start["tool_call_id"] in terminal_ids for start in starts)
+            and any(
+                event["type"] == "turn.completed" and isinstance(event["data"].get("usage"), dict) for event in events
+            )
+        ):
+            return conversation, events
+    raise AssertionError(
+        f"No representative live conversation among the latest {candidate_limit} completions: "
+        f"need at most {event_limit} events, at least three tool starts (including bash or read), "
+        "a matched terminal, and recorded turn usage"
+    )
+
+
+# ##################################################################
 # live analysis
 # Cross-check real result envelopes and every ranked total against the fetched events.
 def test_live_analysis_and_missing_result_coverage():
-    # Select the most recent completed conversation that made tool calls. The live recorder
-    # stores MCP results unwrapped, so the live window may hold no content envelope; the
-    # content-envelope path is asserted deterministically by the output_size unit tests.
-    events, rows, records = [], [], []
-    for candidate in api.conversations(BASE, 100, ""):
-        detail = api.detail(BASE, candidate["id"])
-        events = api.events(BASE, candidate["id"], detail["last_seq"])
-        rows, issues, records = analysis.calls(candidate["id"], events)
-        if rows:
-            break
+    # The live recorder may store MCP results unwrapped; output_size unit tests cover content envelopes.
+    conversation, events = representative_live_conversation()
+    rows, issues, records = analysis.calls(conversation, events)
     assert rows and records
     tool_issues = {key: value for key, value in issues.items() if key != "turn_usage_missing"}
     # Real streams can hold calls that never got a terminal event (interrupted turns). The
@@ -263,10 +286,9 @@ def test_live_analysis_and_missing_result_coverage():
 # live input privacy
 # Whitelisted operation labels must never contain serialized arguments or transcript text.
 def test_live_operation_privacy():
-    conversation = api.conversations(BASE, 1, "")[0]["id"]
-    detail = api.detail(BASE, conversation)
-    events = api.events(BASE, conversation, detail["last_seq"])
+    conversation, events = representative_live_conversation()
     rows, _, _ = analysis.calls(conversation, events)
+    assert rows
     for row in rows:
         assert len(row["argument_fingerprint"]) == 12
         assert "input" not in analysis.reference(row)
