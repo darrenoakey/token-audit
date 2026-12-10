@@ -51,20 +51,24 @@ def inspect_conversation(base, conversation):
     for record in records:
         for key, value in usage(record["usage"]).items():
             totals[key] = totals.get(key, 0) + value
-    return rows, {
-        "id": conversation,
-        "events": len(events),
-        "snapshot_last_seq": detail["last_seq"],
-        "calls": len(rows),
-        "estimated_tokens": sum(row["estimated_tokens"] for row in rows),
-        "coverage": issues,
-        "usage_coverage": usage_coverage,
-        "last_usage": usage(detail.get("last_usage")),
-        "recorded_turn_usage_sum": totals,
-        "recorded_usage_events": len(records),
-        "stream_events_not_double_counted": sum(event["type"] == "tool.output" for event in events),
-        "usage_evidence_events": [record["event"] for record in records[:5]],
-    }
+    return (
+        rows,
+        analysis.injected_messages(conversation, events),
+        {
+            "id": conversation,
+            "events": len(events),
+            "snapshot_last_seq": detail["last_seq"],
+            "calls": len(rows),
+            "estimated_tokens": sum(row["estimated_tokens"] for row in rows),
+            "coverage": issues,
+            "usage_coverage": usage_coverage,
+            "last_usage": usage(detail.get("last_usage")),
+            "recorded_turn_usage_sum": totals,
+            "recorded_usage_events": len(records),
+            "stream_events_not_double_counted": sum(event["type"] == "tool.output" for event in events),
+            "usage_evidence_events": [record["event"] for record in records[:5]],
+        },
+    )
 
 
 # ##################################################################
@@ -84,10 +88,11 @@ def report(arguments):
     )
     if not targets:
         raise ValueError("No completed conversations found; audit cannot establish an opportunity ranking")
-    rows, summaries = [], []
+    rows, messages, summaries = [], [], []
     for target in targets:
-        calls, summary = inspect_conversation(arguments.api, target["id"])
+        calls, injected, summary = inspect_conversation(arguments.api, target["id"])
         rows.extend(calls)
+        messages.extend(injected)
         summaries.append(summary)
     partial = any(summary["coverage"] for summary in summaries)
     result = {
@@ -109,6 +114,7 @@ def report(arguments):
         "sequences": analysis.sequences(rows, arguments.top),
         "helper_gap": analysis.helper_gap(rows, arguments.top),
         "helper_adoption": analysis.helper_adoption(rows),
+        "injected_messages": analysis.message_ranking(messages, arguments.top),
         "oversized_outputs": [
             analysis.reference(row)
             for row in sorted(
@@ -188,6 +194,13 @@ def text_report(result):
         f"bounded_share={adoption['bounded_share']} bounded_calls={json.dumps(adoption['bounded_calls'], sort_keys=True)} "
         f"raw_calls={json.dumps(adoption['raw_calls'], sort_keys=True)}"
     )
+    lines.append("Injected messages (context with no tool call; chars/4, not billed):")
+    for row in result["injected_messages"]:
+        evidence = ", ".join(f"{ref['conversation']}:{ref['event']}={ref['chars']}" for ref in row["evidence"])
+        lines.append(
+            f" {row['kind']} messages={row['messages']} chars={row['chars']} "
+            f"est={row['estimated_tokens']} evidence=[{evidence}]"
+        )
     lines.append("Oversized outputs (>=16k chars): " + json.dumps(result["oversized_outputs"]))
     if "inspection" in result:
         lines.append("Inspection (no raw payload): " + json.dumps(result["inspection"], sort_keys=True))

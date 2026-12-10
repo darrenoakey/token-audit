@@ -603,3 +603,38 @@ def helper_gap(rows, top):
             }
         )
     return sorted(summaries, key=lambda row: (-row["avoidable_tokens_proxy"], row["program"]))[:top]
+
+
+# ##################################################################
+# injected messages
+# A prompt posted into a conversation is context the agent pays for without any tool call, so tool
+# rankings never show it. Only a fixed kind and the size are reported, never the text.
+MESSAGE_KINDS = (
+    ("## YOUR TASK (praxis task", "praxis worker brief"),
+    ("You are an INDEPENDENT VERIFIER", "praxis verifier brief"),
+)
+
+
+def injected_messages(conversation, events):
+    rows = []
+    for event in events:
+        data = event.get("data") if event["type"] == "user.message" else None
+        text = data.get("text") if isinstance(data, dict) else None
+        if not isinstance(text, str):
+            continue
+        kind = next((name for prefix, name in MESSAGE_KINDS if text.startswith(prefix)), "other message")
+        rows.append({"conversation": conversation, "event": event["seq"], "kind": kind, "chars": len(text)})
+    return rows
+
+
+def message_ranking(rows, top):
+    kinds = {}
+    for row in sorted(rows, key=lambda row: row["chars"], reverse=True):
+        entry = kinds.setdefault(row["kind"], {"kind": row["kind"], "messages": 0, "chars": 0, "evidence": []})
+        entry["messages"] += 1
+        entry["chars"] += row["chars"]
+        if len(entry["evidence"]) < 3:
+            entry["evidence"].append({key: row[key] for key in ("conversation", "event", "chars")})
+    for entry in kinds.values():
+        entry["estimated_tokens"] = math.ceil(entry["chars"] / 4)
+    return sorted(kinds.values(), key=lambda entry: entry["chars"], reverse=True)[:top]

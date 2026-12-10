@@ -453,3 +453,18 @@ def test_truncated_recorded_image_output_strips_base64_payload():
     chars, basis = analysis.output_size(raw)
     assert basis == "text"
     assert chars < 200, chars
+
+
+def test_injected_messages_are_ranked_by_kind_without_their_text():
+    events = [
+        {"seq": 3, "type": "user.message", "data": {"text": "## YOUR TASK (praxis task 1)\n" + "x" * 5000}},
+        {"seq": 5, "type": "user.message", "data": {"text": "You are an INDEPENDENT VERIFIER. secret"}},
+        {"seq": 7, "type": "user.message", "data": {"text": "keep going"}},
+        {"seq": 8, "type": "message.completed", "data": {"text": "not injected"}},
+    ]
+    ranked = analysis.message_ranking(analysis.injected_messages("conv-a", events), 2)
+    assert [row["kind"] for row in ranked] == ["praxis worker brief", "praxis verifier brief"]
+    assert ranked[0]["chars"] == len(events[0]["data"]["text"])
+    assert ranked[0]["estimated_tokens"] == -(-ranked[0]["chars"] // 4)
+    assert ranked[0]["evidence"] == [{"conversation": "conv-a", "event": 3, "chars": ranked[0]["chars"]}]
+    assert "secret" not in json.dumps(ranked)
