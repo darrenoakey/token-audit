@@ -129,6 +129,18 @@ estimates; never report projected savings as measured savings.
   CAD/config models. Shipped in daz-agentic PR #1402 (pending the Apple notary gate) and local ~/bin
   commit 194e600; the installed agent-PATH binary changes only after #1402 publishes.
 
+## Markdown reads: `md-context` note on native `read` (daz-agentic PR #2120, 11 Dec 2026, praxis 1036)
+
+Audit of 10 conversations: `read:md` ranked 4th (25 calls, est 48,336 tokens, chars/4 proxy), each
+result 11.7-11.9k chars. conv-dc61b1efb4287118 read one 65,650-char skill file 12 times with
+overlapping offset/limit windows (84,620 chars in the completed events) hunting a section.
+For Markdown run `~/bin/md-context --index '*' FILE` (headings with line numbers, 1,654 chars for that file),
+then `~/bin/md-context QUERY FILE` for matching sections only. Since PR #2120 a native `read` of a
+`.md`/`.markdown`/`.mdx` file appends one `[agentd3 read guidance]` note per file per turn (first read of
+6,000+ chars, or any second read of the file) naming both forms, only when `md-context` resolves on the
+daemon PATH. Adoption is NOT yet measured: next audit, compare `shell:md-context` against `read:md` calls
+in conversations started after the PR publishes (check `agentd3-cli version`).
+
 ## Read-family commands: 4,000-character view (daz-agentic PR #1399, published v901)
 
 When the last stage of a bash command is a raw read (`cat`, `sed`, `head`, `tail`, `grep`, `rg`) or
