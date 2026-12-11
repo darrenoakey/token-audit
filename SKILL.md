@@ -710,3 +710,18 @@ FROM wake w;
 ```
 
 Do not re-propose bounding the `Last verified receipt` line: it is already one clipped 160-rune field.
+
+## Praxis worker brief: "Other project goals" bounded (daz-agentic PR #2131, praxis 1047, 12 Dec 2026)
+
+Audit of 10 conversations: every praxis worker's first user message was ~25,000 chars (3 briefs, 75,169 chars
+total, est 18,793 tokens, chars/4 proxy). The `Other project goals (75 of 75 shown)` section was 6,407-6,566
+chars and identical for every task, though almost none bears on the assignment. Since PR #2131 a bounded brief lists
+only goals whose statement shares a word with the task title (heading `Other project goals sharing words with
+your title`, 2,000-byte budget) plus `N other goals are not listed; open one with --goal ID or find it with --find`.
+Measured on the real 75-goal section: 6,566 -> 79 chars (3 titles) / 258 chars (1 title with a match). Published as release v1562 (build 27ecbf6; the installed `daz` store binary 217808…/bin/daz contains the new text; the running praxis host picks it up on its normal swap). Check in a
+later audit (workers created after that swap): `Other project goals (` should no longer appear in
+`praxis worker brief` messages and the brief should be ~19k chars. Remaining brief cost: completed/remaining task lists
+(~7k) and RESOURCES (~4.6k). Not chosen this run: the 260-line `file-skim --max-chars 0` source reads (deliberate, ~3k
+tokens each, no avoidable step), `AGENTS.md` reads (9-12k chars, once per conversation), `brain_search` (5.6k chars x9).
+Adoption (10 convs, started 2026-12-11/12): bounded=67 (file-skim 55, git-skim 5, md-context 3, rg-skim 3, read:batch 1) vs
+raw=382 (grep 125, head 61, tail 71, cat 37, git 26, sed 23, rg 23).
