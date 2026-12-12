@@ -4,7 +4,7 @@ description: >
   Rank recent AgentD3 conversations by tool-use payload hotspots and repeated
   operations, then ship one verified higher-level or general tool improvement.
   Use for "reduce token usage", "find cheaper recipes", tool-cost analysis,
-  and the matching scheduled task. Reasoning-heavy conversations are eligible.
+  the matching scheduled task, or live-skim release verification. Reasoning-heavy conversations are eligible.
 ---
 
 # Token audit
@@ -725,3 +725,23 @@ later audit (workers created after that swap): `Other project goals (` should no
 tokens each, no avoidable step), `AGENTS.md` reads (9-12k chars, once per conversation), `brain_search` (5.6k chars x9).
 Adoption (10 convs, started 2026-12-11/12): bounded=67 (file-skim 55, git-skim 5, md-context 3, rg-skim 3, read:batch 1) vs
 raw=382 (grep 125, head 61, tail 71, cat 37, git 26, sed 23, rg 23).
+
+## Release verification with `live-skim`
+
+After a daz-agentic merge, use `live-skim --pr N --component NAME` on the host being verified instead of
+separate PR, git ancestry, installed manifest/current symlink, and health calls. It checks that the merge
+commit is on main **and in the installed release**, then compares the requested running component's
+health/version/build with the installation. Omit `--pr` for an install-and-serving snapshot; omit
+`--component` to check agentd3, praxis, and nanny. Use `--sha FULL_SHA` for a merged commit without a PR.
+
+```sh
+~/bin/live-skim --pr N --component agentd3
+~/.agents/skills/token-audit/scripts/live-skim --pr N --component agentd3  # direct installed route
+```
+
+The report names the generation and bounded evidence; `--json` is structured, `--no-probe` only proves
+installation, and a missing or contradictory requested check exits nonzero. Drill into a PR's checks with
+`gh-ci-skim` or the host's full `dazup health --json` as named in the report. `LIVE` covers only the requested
+host/components. It does not prove the PR belongs to a particular component artifact, cover feature
+behavior or other hosts, or attest CI checks. The next token audit tracks
+`shell:live-skim` adoption; compare actual raw-chain call and payload totals, not billed tokens.

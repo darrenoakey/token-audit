@@ -468,3 +468,10 @@ def test_injected_messages_are_ranked_by_kind_without_their_text():
     assert ranked[0]["estimated_tokens"] == -(-ranked[0]["chars"] // 4)
     assert ranked[0]["evidence"] == [{"conversation": "conv-a", "event": 3, "chars": ranked[0]["chars"]}]
     assert "secret" not in json.dumps(ranked)
+
+
+def test_live_skim_is_a_bounded_release_verification_operation():
+    label = analysis.operation("bash", {"command": "~/bin/live-skim --pr 2164 --component agentd3"})
+    assert label == "shell:live-skim operation"
+    adoption = analysis.helper_adoption([{"tool": "bash", "operation": label}])
+    assert adoption["bounded_calls"] == {"live-skim": 1}
