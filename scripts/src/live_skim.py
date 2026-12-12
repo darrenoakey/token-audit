@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Verify an installed daz release and its running components in one bounded report."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shlex
+import subprocess
+from pathlib import Path
+
+DEFAULT_COMPONENTS = ("agentd3", "praxis", "nanny")
+DEFAULT_REPO = "darrenoakey/daz-agentic"
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def brief(value, limit=140):
+    text = " ".join(str(value or "").split())
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def command_json(command, timeout):
+    """Keep structured output even when a command uses nonzero to report a negative verdict."""
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, brief(exc)
+    try:
+        value = json.loads(result.stdout)
+    except ValueError:
+        value = None
+    detail = brief(result.stderr) or f"exit {result.returncode}, no valid JSON"
+    return value, detail if result.returncode or value is None else ""
+
+
+def manifest_snapshot(root):
+    target = (root / "current").readlink()
+    expected = root / "generations"
+    generation = (root / "current").resolve(strict=True)
+    if generation.parent != expected or not generation.name.isdecimal():
+        raise ValueError(f"current does not point to an installed generation: {target}")
+    raw = (root / "manifest.json").read_bytes()
+    data = json.loads(raw)
+    if raw != (generation / "manifest.json").read_bytes():
+        raise ValueError("root manifest and current generation manifest disagree")
+    if (
+        not isinstance(data, dict)
+        or type(data.get("version")) is not int
+        or generation.name != str(data["version"])
+        or not SHA.fullmatch(str(data.get("commit")))
+        or not isinstance(data.get("components"), dict)
+    ):
+        raise ValueError("manifest does not identify the current generation, commit and components")
+    return data, target, raw
+
+
+def change_evidence(repo, pull, sha, installed_commit, issues):
+    change = {}
+    if pull:
+        command = ["gh", "pr", "view", str(pull), "-R", repo, "--json", "state,baseRefName,mergeCommit"]
+        data, error = command_json(command, 10)
+        row = {"number": pull, "drill": f"gh-ci-skim -R {repo} pr {pull}"}
+        change["pr"] = row
+        if error or not isinstance(data, dict):
+            issues.append(f"PR {pull} unverified: {error or 'unexpected response'}")
+        else:
+            row["state"] = brief(data.get("state"), 24)
+            merge = data.get("mergeCommit")
+            revision = merge.get("oid") if isinstance(merge, dict) else None
+            if row["state"] != "MERGED" or data.get("baseRefName") != "main" or not SHA.fullmatch(str(revision)):
+                issues.append(f"PR {pull} does not have a verified merge commit on main (state {row['state'] or '?'})")
+            else:
+                row["merge_commit"] = revision
+                if sha and sha != revision:
+                    issues.append(f"requested SHA differs from PR {pull}'s merge commit")
+                sha = sha or revision
+    if not sha:
+        return change
+    change["sha"] = sha
+    for label, target in (("main", "main"), ("installed_release", installed_commit)):
+        if target is None:
+            continue
+        endpoint = f"repos/{repo}/compare/{sha}...{target}?per_page=1"
+        row = {"target": target, "drill": shlex.join(["gh", "api", endpoint, "--jq", ".status"])}
+        change[label] = row
+        if sha == target:
+            row["ancestor"] = True
+            continue
+        data, error = command_json(["gh", "api", endpoint, "--jq", "{status, merge_base_commit}"], 10)
+        base = data.get("merge_base_commit") if isinstance(data, dict) else None
+        if error or not isinstance(base, dict) or not SHA.fullmatch(str(base.get("sha"))):
+            issues.append(f"{label} ancestry unverified: {error or 'unexpected compare response'}")
+            continue
+        row["ancestor"] = base["sha"] == sha and data.get("status") in ("ahead", "identical")
+        if not row["ancestor"]:
+            issues.append(f"change is not in {label}")
+    return change
+
+
+def health_evidence(root, installed, version, issues):
+    command = [str(root / "current/daz/bin/daz"), "dazup", "health", "--root", str(root), "--json"]
+    data, error = command_json(command, 30)
+    health = {"drill": shlex.join(command), "components": {}}
+    if not isinstance(data, list):
+        issues.append(f"dazup health unverified: {error or 'unexpected response'}")
+        return health
+    rows = {}
+    for row in data:
+        if not isinstance(row, dict) or not isinstance(row.get("component"), str) or row["component"] in rows:
+            issues.append("dazup health returned invalid or duplicate component rows")
+            return health
+        rows[row["component"]] = row
+    health["other_failures"] = sum(
+        row.get("declared") is True and row.get("ok") is not True and row.get("disabled") is not True
+        for name, row in rows.items()
+        if name not in installed
+    )
+    if error:
+        health["command_note"] = error
+        if not health["other_failures"]:
+            issues.append(f"dazup health exited unsuccessfully: {error}")
+    for name, expected_sha in installed.items():
+        row = rows.get(name, {})
+        build = row.get("build_sha")
+        # dazup validates readiness and its installed-config build identity; also bind
+        # the answer to this manifest snapshot (some builds advertise a short SHA).
+        healthy = (
+            row.get("declared") is True
+            and row.get("disabled") is not True
+            and row.get("ok") is True
+            and row.get("version") == version
+            and isinstance(build, str)
+            and re.fullmatch(r"[0-9a-f]{7,40}", build)
+            and expected_sha is not None
+            and expected_sha.startswith(build)
+        )
+        evidence = {
+            "ok": bool(healthy),
+            "address": brief(row.get("healthz")),
+            "version": row.get("version") if type(row.get("version")) is int else None,
+            "build_sha": brief(build, 40),
+        }
+        if not healthy:
+            detail = row.get("problems")
+            reason = row.get("inactive_reason") or (detail[0] if isinstance(detail, list) and detail else None)
+            evidence["reason"] = brief(reason) or "missing health evidence or version/build does not match the manifest"
+            issues.append(f"{name} serving unverified: {evidence['reason']}")
+        health["components"][name] = evidence
+    return health
+
+
+def render(report):
+    release = report.get("release")
+    if release:
+        print(f"release: v{release['version']} {release['commit'][:12]} ({release['generation']})")
+    change = report.get("change", {})
+    if "pr" in change:
+        row = change["pr"]
+        print(
+            f"PR #{row['number']}: {row.get('state') or 'unknown'} {row.get('merge_commit', '')[:12]} ({row['drill']})"
+        )
+    for label in ("main", "installed_release"):
+        if label in change:
+            row = change[label]
+            verdict = {True: "yes", False: "no", None: "unknown"}[row.get("ancestor")]
+            print(f"{change['sha'][:12]} in {label}: {verdict} (drill: {row['drill']})")
+    health = report.get("health", {})
+    for name, sha in report.get("installed", {}).items():
+        row = health.get("components", {}).get(name)
+        line = f"{name}: installed {sha[:12] if sha else '?'}"
+        if row:
+            line += f"; serving {'ok' if row['ok'] else 'unverified'} v{row['version']} {row['build_sha'][:12]} {row['address']}"
+        print(line)
+    if health:
+        count = health.get("other_failures", 0)
+        suffix = f"; {count} unhealthy outside requested scope" if count else ""
+        print(f"health drill: {health['drill']}{suffix}")
+    for issue in report["issues"]:
+        print(f"- {issue}")
+    print(report["verdict"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--component", action="append", help="repeat for each component; default agentd3, praxis, nanny"
+    )
+    parser.add_argument("--pr", type=int, help="require this PR's merge commit on main and in the installed release")
+    parser.add_argument(
+        "--sha", type=str.lower, help="require this full commit SHA on main and in the installed release"
+    )
+    parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repository (default: %(default)s)")
+    parser.add_argument("--root", type=Path, default=Path.home() / "daz-agentic")
+    parser.add_argument("--json", action="store_true", help="print the same bounded evidence as JSON")
+    parser.add_argument("--no-probe", action="store_true", help="only prove installation, not serving")
+    args = parser.parse_args()
+    names = tuple(dict.fromkeys(args.component or DEFAULT_COMPONENTS))
+    if len(names) > 8 or any(not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name) for name in names):
+        parser.error("use at most eight valid component names")
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,99}/[a-zA-Z0-9_.-]{1,99}", args.repo):
+        parser.error("--repo must be OWNER/REPO")
+    if (args.sha and not SHA.fullmatch(args.sha)) or (args.pr is not None and args.pr <= 0):
+        parser.error("use a full commit SHA and a positive PR number")
+    root = args.root.expanduser().resolve()
+    report = {"issues": []}
+    issues = report["issues"]
+    try:
+        manifest, target, raw = manifest_snapshot(root)
+    except (OSError, ValueError) as exc:
+        issues.append(f"cannot verify installation: {brief(exc)}")
+    else:
+        report["release"] = {
+            "version": manifest["version"],
+            "commit": manifest["commit"],
+            "generation": brief(target),
+        }
+        installed = {}
+        for name in names:
+            component = manifest["components"].get(name)
+            source = component.get("source_sha") if isinstance(component, dict) else None
+            installed[name] = source if SHA.fullmatch(str(source)) else None
+            if installed[name] is None:
+                issues.append(f"{name} has no source identity in the installed manifest")
+        report["installed"] = installed
+        if not args.no_probe:
+            report["health"] = health_evidence(root, installed, manifest["version"], issues)
+        if args.pr or args.sha:
+            report["change"] = change_evidence(args.repo, args.pr, args.sha, manifest["commit"], issues)
+        try:
+            _, after_target, after_raw = manifest_snapshot(root)
+            if (target, raw) != (after_target, after_raw):
+                issues.append("installation changed during this check; repeat after it settles")
+        except (OSError, ValueError) as exc:
+            issues.append(f"installation changed or became unreadable: {brief(exc)}")
+    if issues:
+        report["verdict"] = "NOT VERIFIED: see evidence above"
+    elif args.no_probe:
+        report["verdict"] = "INSTALLED: serving not checked"
+    else:
+        report["verdict"] = "LIVE: requested components serve the installed release"
+    if args.json:
+        print(json.dumps(report, separators=(",", ":")))
+    else:
+        render(report)
+    return int(bool(issues))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
