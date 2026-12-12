@@ -4,7 +4,7 @@ description: >
   Rank recent AgentD3 conversations by tool-use payload hotspots and repeated
   operations, then ship one verified higher-level or general tool improvement.
   Use for "reduce token usage", "find cheaper recipes", tool-cost analysis,
-  and the matching scheduled task. Reasoning-heavy conversations are eligible.
+  the matching scheduled task, or live-skim release verification. Reasoning-heavy conversations are eligible.
 ---
 
 # Token audit
@@ -473,3 +473,23 @@ measured mechanism, not a measured token saving, until the next audit shows the 
 ## Database reads: `db-skim` replaces raw `psql -c` (~/bin, tests in ~/bin/tests/test_db_skim.py)
 
 Raw `psql` output was unbounded and the audit classified it `shell:other`; the audited conversation conv-e93d357a8bccd38f ran 115 psql-like calls returning 282k chars. Use `~/bin/db-skim 'SQL' ...` (read-only, per-result cap, exact drill logs, errors kept, exit 1 on any ERROR). `psql` is now labelled `shell:psql` (raw) and `db-skim` counts as bounded adoption.
+
+## Release verification with `live-skim`
+
+After a daz-agentic merge, use `live-skim --pr N --component NAME` on the host being verified instead of
+separate PR, git ancestry, installed manifest/current symlink, and health calls. It checks that the merge
+commit is on main **and in the installed release**, then compares the requested running component's
+health/version/build with the installation. Omit `--pr` for an install-and-serving snapshot; omit
+`--component` to check agentd3, praxis, and nanny. Use `--sha FULL_SHA` for a merged commit without a PR.
+
+```sh
+~/bin/live-skim --pr N --component agentd3
+~/.agents/skills/token-audit/scripts/live-skim --pr N --component agentd3  # direct installed route
+```
+
+The report names the generation and bounded evidence; `--json` is structured, `--no-probe` only proves
+installation, and a missing or contradictory requested check exits nonzero. Drill into a PR's checks with
+`gh-ci-skim` or the host's full `dazup health --json` as named in the report. `LIVE` covers only the requested
+host/components. It does not prove the PR belongs to a particular component artifact, cover feature
+behavior or other hosts, or attest CI checks. The next token audit tracks
+`shell:live-skim` adoption; compare actual raw-chain call and payload totals, not billed tokens.

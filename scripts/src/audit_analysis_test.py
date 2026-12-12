@@ -453,3 +453,10 @@ def test_truncated_recorded_image_output_strips_base64_payload():
     chars, basis = analysis.output_size(raw)
     assert basis == "text"
     assert chars < 200, chars
+
+
+def test_live_skim_is_a_bounded_release_verification_operation():
+    label = analysis.operation("bash", {"command": "~/bin/live-skim --pr 2164 --component agentd3"})
+    assert label == "shell:live-skim operation"
+    adoption = analysis.helper_adoption([{"tool": "bash", "operation": label}])
+    assert adoption["bounded_calls"] == {"live-skim": 1}
