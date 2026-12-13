@@ -726,6 +726,34 @@ tokens each, no avoidable step), `AGENTS.md` reads (9-12k chars, once per conver
 Adoption (10 convs, started 2026-12-11/12): bounded=67 (file-skim 55, git-skim 5, md-context 3, rg-skim 3, read:batch 1) vs
 raw=382 (grep 125, head 61, tail 71, cat 37, git 26, sed 23, rg 23).
 
+## Memory-review evidence pasted whole into a scheduled prompt (daz-agentic PR #2151, 12 Dec 2026, praxis 1062)
+
+The audit's `Injected messages` → `other message` line can be one giant message, and no tool ranking
+shows it: `conv-a0207267d70a9a0b:286` was 232,813 characters, the whole evidence JSON that
+`{{agentd3.memory_review_evidence.v1}}` expanded to (121k-252k in six recorded nine-hourly runs).
+The claim now freezes a one-line-per-event overview; complete events come from
+`agentd3-cli memory review-evidence --conversation ID --until WATERMARK --seq 7,40-48`
+(`--overview` shows what a review sees). Measured live on one snapshot: 331,628 -> 38,813 characters
+before any drill-down.
+
+Adoption check for the next run: in the next `Improve Mnemos memory usefulness` conversation, the first
+message should be ~40k characters starting its evidence with `MEMORY REVIEW EVIDENCE OVERVIEW`. Sum the
+drill-down output too: if a run reads most of the evidence back, or cites fewer events than the earlier
+reviews did, the overview is clipping what matters.
+
+Method: open any `other message` over ~50k characters before ranking tools. `audit_api.events` returns the
+full `user.message` text; group by its first line.
+
+Previous-run adoption measured 12 Dec 2026: `file-skim --items` (PR #2141) had 11 calls in 37
+conversations, 10 by its own audit run and 1 by its verifier, so no organic use yet. Candidate cause, not
+yet proven: two different `file-skim` programs resolve here. The harness alias first on PATH has
+`--items` and `--function`; `~/bin/file-skim`, the path this skill and many prompts name, has neither.
+Call bare `file-skim` for those two flags, and check this before shipping another file-skim feature.
+
+Follow-up (PR #2152, v1584): the drill-down prints one compact JSON line. It had been indented by the CLI,
+so 20 events cost 41,299 characters instead of 32,911 and one call passed the 16 KiB bash view. Measure a
+new tool by the CLI stdout the agent receives, not by the server's JSON.
+
 ## Release verification with `live-skim`
 
 After a daz-agentic merge, use `live-skim --pr N --component NAME` on the host being verified instead of
