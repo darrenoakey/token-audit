@@ -513,3 +513,7 @@ output that changes on every run (clocks, durations) wakes every 30 s: look for 
 Measured lead not yet taken: the `git-skim` note appeared in 38 tool results in 28 of 40 conversations, no
 `git-skim` call followed any, and 37 of the 38 ran more raw `git diff`/`log`/`show`. The note does not change
 behaviour; do not add another note for git.
+
+`live-skim` compares the running build with the manifest's per-platform `build_sha`, not the component's
+`source_sha`: a release carries an unchanged component forward, and the old comparison then reported a false
+`NOT VERIFIED` (seen on v1619, 13 Dec 2026).

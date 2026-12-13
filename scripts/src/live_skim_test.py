@@ -3,6 +3,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from live_skim import component_build, platform_key
+
 SCRIPT = Path(__file__).resolve().parents[1] / "live-skim"
 LIVE_ROOT = Path.home() / "daz-agentic"
 MERGED_PR = "2164"
@@ -25,7 +27,17 @@ def test_live_merged_change_has_bounded_evidence_and_serves_the_installed_releas
     agentd3 = evidence["health"]["components"]["agentd3"]
     assert agentd3["ok"] is True
     assert agentd3["version"] == evidence["release"]["version"]
-    assert evidence["installed"]["agentd3"].startswith(agentd3["build_sha"])
+    assert agentd3["build_sha"].startswith(evidence["builds"]["agentd3"])
+    manifest = json.loads((LIVE_ROOT / "manifest.json").read_text())
+    record = manifest["components"]["agentd3"]["platforms"][platform_key()]["record"]
+    assert evidence["builds"]["agentd3"] == record["build_sha"]
+
+
+def test_carried_forward_component_expects_its_binary_build_not_the_release_source():
+    component = {"source_sha": "b" * 40, "platforms": {"darwin-arm64": {"record": {"build_sha": "3" * 7}}}}
+    assert component_build(component, "darwin-arm64") == "3" * 7
+    assert component_build(component, "linux-amd64") is None
+    assert component_build({"source_sha": "b" * 40}, "darwin-arm64") is None
 
 
 def test_install_only_does_not_claim_serving():
