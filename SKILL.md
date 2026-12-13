@@ -773,3 +773,23 @@ installation, and a missing or contradictory requested check exits nonzero. Dril
 host/components. It does not prove the PR belongs to a particular component artifact, cover feature
 behavior or other hosts, or attest CI checks. The next token audit tracks
 `shell:live-skim` adoption; compare actual raw-chain call and payload totals, not billed tokens.
+
+## Waits cost model turns, not tool payload: `sleep` takes a `watch` (daz-agentic PR #2185, 13 Dec 2026, praxis 1080)
+
+Rank waits by recorded `turn.completed` usage, not by tool payload. In 40 conversations (one sync incident
+excluded) 52 turns that only re-checked a CI wait and slept again made 162 calls with est. 42k tokens of tool
+payload, but recorded 5,771,225 prompt tokens (3,828,185 cached). `sleep` now takes `watch`, a shell command the
+daemon re-runs every 30 s; the conversation wakes when its output or exit status changes. The owner's 3-minute
+cap still applies, so an unchanged wait wakes every 3 minutes: a replay of those 25 waits predicts at least 24 of
+the 52 turns remain. Live on v1618: a `watch` wake 3.9 s after the awaited file appeared, a timer wake saying
+unchanged, and one unrelated conversation using it unprompted within minutes.
+
+Adoption check for the next run: in `sleep.requested` events count `data->'watch' IS NOT NULL` against CI/deploy
+waits, and wake causes (`conversation.updated`, `routing=wake`: `watch` vs `timer`). Then recount idle re-check
+turns (a CI wake with at most 3 bash calls, no edit/write, that sleeps again). A timer wake that says the watch
+is unchanged should sleep again with no tool call; bash calls there mean the instruction is being ignored. Watch
+output that changes on every run (clocks, durations) wakes every 30 s: look for repeated `watch` wakes.
+
+Measured lead not yet taken: the `git-skim` note appeared in 38 tool results in 28 of 40 conversations, no
+`git-skim` call followed any, and 37 of the 38 ran more raw `git diff`/`log`/`show`. The note does not change
+behaviour; do not add another note for git.
