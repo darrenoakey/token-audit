@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
 import re
 import shlex
 import subprocess
@@ -98,7 +99,25 @@ def change_evidence(repo, pull, sha, installed_commit, issues):
     return change
 
 
-def health_evidence(root, installed, version, issues):
+def platform_key():
+    machine = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64"}.get(platform.machine(), platform.machine())
+    return f"{platform.system().lower()}-{machine}"
+
+
+def component_build(component, key):
+    """The build identity of the binary this release installs on platform `key`.
+
+    A release carries an unchanged component forward, so its source_sha moves
+    with the release while the binary, and the build it serves, stays older.
+    """
+    try:
+        build = component["platforms"][key]["record"]["build_sha"]
+    except (KeyError, TypeError):
+        return None
+    return build if isinstance(build, str) and re.fullmatch(r"[0-9a-f]{7,40}", build) else None
+
+
+def health_evidence(root, builds, version, issues):
     command = [str(root / "current/daz/bin/daz"), "dazup", "health", "--root", str(root), "--json"]
     data, error = command_json(command, 30)
     health = {"drill": shlex.join(command), "components": {}}
@@ -114,13 +133,13 @@ def health_evidence(root, installed, version, issues):
     health["other_failures"] = sum(
         row.get("declared") is True and row.get("ok") is not True and row.get("disabled") is not True
         for name, row in rows.items()
-        if name not in installed
+        if name not in builds
     )
     if error:
         health["command_note"] = error
         if not health["other_failures"]:
             issues.append(f"dazup health exited unsuccessfully: {error}")
-    for name, expected_sha in installed.items():
+    for name, expected_sha in builds.items():
         row = rows.get(name, {})
         build = row.get("build_sha")
         # dazup validates readiness and its installed-config build identity; also bind
@@ -133,7 +152,7 @@ def health_evidence(root, installed, version, issues):
             and isinstance(build, str)
             and re.fullmatch(r"[0-9a-f]{7,40}", build)
             and expected_sha is not None
-            and expected_sha.startswith(build)
+            and (build.startswith(expected_sha) or expected_sha.startswith(build))
         )
         evidence = {
             "ok": bool(healthy),
@@ -169,6 +188,9 @@ def render(report):
     for name, sha in report.get("installed", {}).items():
         row = health.get("components", {}).get(name)
         line = f"{name}: installed {sha[:12] if sha else '?'}"
+        build = report.get("builds", {}).get(name)
+        if sha and build and not sha.startswith(build):
+            line += f" (binary built at {build[:12]})"
         if row:
             line += f"; serving {'ok' if row['ok'] else 'unverified'} v{row['version']} {row['build_sha'][:12]} {row['address']}"
         print(line)
@@ -215,16 +237,21 @@ def main():
             "commit": manifest["commit"],
             "generation": brief(target),
         }
-        installed = {}
+        installed, builds = {}, {}
         for name in names:
             component = manifest["components"].get(name)
             source = component.get("source_sha") if isinstance(component, dict) else None
             installed[name] = source if SHA.fullmatch(str(source)) else None
             if installed[name] is None:
                 issues.append(f"{name} has no source identity in the installed manifest")
+                continue
+            builds[name] = component_build(component, platform_key())
+            if builds[name] is None:
+                issues.append(f"{name} has no {platform_key()} build identity in the installed manifest")
         report["installed"] = installed
+        report["builds"] = builds
         if not args.no_probe:
-            report["health"] = health_evidence(root, installed, manifest["version"], issues)
+            report["health"] = health_evidence(root, builds, manifest["version"], issues)
         if args.pr or args.sha:
             report["change"] = change_evidence(args.repo, args.pr, args.sha, manifest["commit"], issues)
         try:
