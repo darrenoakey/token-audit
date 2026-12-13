@@ -1,3 +1,13 @@
 #!/bin/sh
-# Root entry point for greenline, which runs ./run check here.
-exec "$(dirname "$0")/scripts/run" "$@"
+# Root entry point for greenline, which runs ./run check and ./run deploy here.
+root=$(dirname "$0")
+case "${1:-}" in
+deploy)
+    # This checkout is the installed skill, so there is nothing to copy: prove
+    # that its installed entry points start.
+    "$root/scripts/audit-conversations.sh" --help >/dev/null && exec "$root/scripts/live-skim" --help >/dev/null
+    ;;
+*)
+    exec "$root/scripts/run" "$@"
+    ;;
+esac
