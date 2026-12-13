@@ -17,7 +17,7 @@ work requires research, design, debugging or coding.
 
 Do not use `sed -n`, `cat` or `grep` for source or text reads. Use
 `file-skim FILE:START-END`, `file-skim --grep REGEX -C N FILE...` or `file-skim --tail N FILE...` (last N numbered lines; replaces raw `tail -n N FILE`) or `file-skim --head N FILE...` (first N numbered lines; replaces raw `head -n N FILE`, same budget and drill-down as `FILE:1-N`)
-for reads, and `~/bin/rg-skim PATTERN PATH...` for tree searches. When several targets are known, pass them together to one `file-skim` invocation (it accepts multiple files and apportions a shared budget via `--max-total-chars`); use `file-skim --grep REGEX -C N FILE...` to get matches with context across several files in one call instead of a search followed by reads. Do not re-read an unchanged file/range: retain its numbered excerpt and drill only into exact omitted ranges. This cuts repeated helper round trips while preserving numbered evidence and explicit truncation.
+for reads, and `~/bin/rg-skim PATTERN PATH...` for tree searches. In bash, never substitute raw `grep`/`rg` for a search: `rg-skim` provides complete counts, bounded match previews and exact paging, and accepts repeated `-e` patterns in one invocation. For searching known files, `file-skim --grep ... --hits` lists all matching lines with budgeted, exact drill-down; do not pipe raw search output through `head`, which may hide later matches. If the helper is unavailable or fails, report that explicitly rather than silently falling back to unbounded output. When several targets are known, pass them together to one `file-skim` invocation (it accepts multiple files and apportions a shared budget via `--max-total-chars`); use `file-skim --grep REGEX -C N FILE...` to get matches with context across several files in one call instead of a search followed by reads. Do not re-read an unchanged file/range: retain its numbered excerpt and drill only into exact omitted ranges. This cuts repeated helper round trips while preserving numbered evidence and explicit truncation.
 
 To find which files contain a pattern before reading them, the native `grep` tool with `output: "files"`
 (daz-agentic PR #997, released v488) returns each matching file with its exact match
@@ -47,6 +47,17 @@ The guidance line is advice only: the output is never truncated or replaced. Mea
 on bash.go lines 1-400: raw `sed -n 1,400p` = 8,094 chars; `file-skim bash.go:1-400` = 4,058 chars
 with an exact OMITTED drill-down. Adoption after the change is measured by the next audit's
 `Helper adoption:` line, not assumed.
+
+## Praxis worker brief: 12 newest documents, open command stated once (daz-agentic PR #2099)
+
+Every Praxis worker/verifier/nudge prompt carried a `## RESOURCES` list of up to 40 documents, each line
+repeating a ~190-char `doc show N` command: 19,699 of a 40,209-char brief on task 1019
+(conv-e6cee83cc8cd42d7:6; the audit's "praxis worker brief" injected-message row). Now `ResourcesSection`
+(components/praxis/internal/ai/resources.go) states `doc show ID` once, lists the newest 12
+(`MaxListedResources`), and points to `praxis context ID --find 'WORDS'` for the rest; saved files/images keep
+their own command. Replaying the real task-1019 resource list: 19,699 -> 4,738 chars (chars, not billed tokens).
+In a Praxis run, do not open old reports speculatively: search with `context ID --find` first. Next audit:
+check the "praxis worker brief" row in `Injected messages`; expected per brief about 25 KB, not 40 KB.
 
 ## Start with one bounded audit
 
@@ -117,6 +128,18 @@ estimates; never report projected savings as measured savings.
   `const`/`let`/`var` bindings and all-caps `// TITLE` banners. Use it before whole-file `cat` on
   CAD/config models. Shipped in daz-agentic PR #1402 (pending the Apple notary gate) and local ~/bin
   commit 194e600; the installed agent-PATH binary changes only after #1402 publishes.
+
+## Markdown reads: `md-context` note on native `read` (daz-agentic PR #2120, 11 Dec 2026, praxis 1036)
+
+Audit of 10 conversations: `read:md` ranked 4th (25 calls, est 48,336 tokens, chars/4 proxy), each
+result 11.7-11.9k chars. conv-dc61b1efb4287118 read one 65,650-char skill file 12 times with
+overlapping offset/limit windows (84,620 chars in the completed events) hunting a section.
+For Markdown run `~/bin/md-context --index '*' FILE` (headings with line numbers, 1,654 chars for that file),
+then `~/bin/md-context QUERY FILE` for matching sections only. Since PR #2120 a native `read` of a
+`.md`/`.markdown`/`.mdx` file appends one `[agentd3 read guidance]` note per file per turn (first read of
+6,000+ chars, or any second read of the file) naming both forms, only when `md-context` resolves on the
+daemon PATH. Adoption is NOT yet measured: next audit, compare `shell:md-context` against `read:md` calls
+in conversations started after the PR publishes (check `agentd3-cli version`).
 
 ## Read-family commands: 4,000-character view (daz-agentic PR #1399, published v901)
 
@@ -195,6 +218,21 @@ raw status against a 2,474-char `head -n 40` window (chars/4 proxy, not billed u
 the count for the total; use `git-skim` for a verdict with a capped patch.
 
 Adoption cohort for the git status note: `--started-after 2026-11-11T21:39:00+00:00` (v831 publish time). The cohort is empty until conversations are created after that time AND complete; the audit exits 1 with `No completed conversations found` until then. An empty cohort is a time gate, not an audit defect.
+
+## A successful `sleep` ends the turn (agentd3, PR #2047, merged 9 Dec 2026)
+
+`sleep` asked the model to stop and often it did not: over 92 conversations, 1,011 successful sleeps
+were followed in the same turn by 2,034 model requests and 1,341 tool calls
+(evidence conv-b4b0d69d7316e5f3:301). The in-process engine now ends the turn after the round that
+armed the sleep; a refused sleep, a later `task_fully_completed` or a waiting live follow-up keeps it
+open. There is nothing new to invoke. To check the next audit: for conversations created after the
+release, count assistant `message.completed` events that follow a successful sleep `tool.completed`
+within one `turn_id` (expected near zero except those three cases and delegated CLI or code-mode routes).
+The audit's payload totals cannot see this cost, because it is spent in model requests, not tool output:
+read the conversation events. First live check (v1483): 9 of 11 successful sleeps ended the turn at
+once; the other 2 had a follow-up that arrived during the same reply (memory digest, peer broadcast).
+Open follow-ups: praxis 989 (boringstack updater stopped at v1434) and 990 (Claude resume shows a
+synthetic `No response requested.`).
 
 ## Choose and deliver the improvement
 
@@ -446,6 +484,8 @@ mistake low top-level usage for a cheap delegated workflow.
 ## Native read views and repeat stubs (agent-side read tools, daz-agentic)
 
 - Oversized plain-file raw reads are answered by a native read view of the same lines (4,000 chars, exact drill-down). Covered shapes: solo `cat F`, `sed -n A,Bp F`, `head [-n] N F`, optionally after `cd DIR &&`, and since PR #1257 (v744, installed 2026-11-09) `cat F | head [-n] N`. Multi-stage pipelines and byte counts keep full output.
+- Since daz-agentic PR #1919 (merged 5 Dec 2026 as 945fa3b7f) a raw read stage also takes the 4,000-character read-family view when every stage after it in its pipeline is a text filter (`head tail grep egrep fgrep rg ag sed awk gawk cut sort uniq tr wc nl cat tac rev paste comm join fold expand unexpand column iconv jq`). Covered: `rg -n NEEDLE a.go | cut -c1-230 | head -85`, `sed -n 1,120p f | head -148`, and a multi-stage line that ends in a non-read stage (`… | cut -c1-160; date -u`). A downstream non-filter producer (`| python3 -`, `| xargs rm`, a `>` redirect) or a read whose own output is redirected still keeps the 16 KB view.
+- Measured by replaying every bash call of the 10-conversation audit of 5 Dec 2026 through `readFamilyCommand`: 84 oversized calls carrying 591,982 chars before, 44 calls carrying 276,538 chars after (chars/4 proxy: 147,995 -> 69,134 est tokens, not billed usage). Replayed on one representative audited shape against a 213,752-char file: `sed -n 1,900p big.yml | cut -c1-900` returned 17,451 chars before and 5,001 chars after, with the 70,945-char full output still named for drill-down.
 - Measured on a 400-line fixture: `cat data.txt | head -n 300` 21,300 chars -> 4,606 chars (chars/4 proxy, not billed usage). Measured on the solo sed form: 8,591 -> 4,602 chars.
 - A same-turn identical `read` (same path, offset, limit, max_chars, and byte-identical content) returns a stub starting `Unchanged: this exact read` (PR #1255, v742). Measured saving on the 10-conversation sample: 0 exact same-turn repeats. The stub is unmeasured in practice, not proven useful.
 
@@ -460,7 +500,8 @@ Count bounded helper use (file-skim, rg-skim, shell-skim, remote-probe, md-conte
 ## Single-file read batching nudge (daz-agentic PR #1364, merged eda7bd5, release v842)
 
 The agent-side `read` tool appends one `[agentd3 read guidance]` note on the third
-successful single-path read in a turn, naming `read {paths:[...]}`. It is once per turn and
+successful single-path read in a turn, naming `read {paths:[...]}`. It is stated once while the
+model can still see it (see "Guidance contracts are stated once" below) and
 batched calls never count. The note recommends batches of up to four files (PR #1367, release v844): a larger batch shares one 24000-char result, so each file's excerpt shrinks below the single-read size. Each file in a batch shows up to 6000 chars, against 12000 for a single read (measured on a real turn: four-file batches cut 7 of 21 files; 6 calls instead of 21). Live check on v846 (7b9cf3af) showed the "up to 4 files" and 6000-char text on the third single read. Verified live on v842: the note appeared on read 3, not on read 4,
 and not on a batched read. The audit measured 164 single-file reads over 21 multi-read turns
 (132 batchable) before the change. Measure adoption by comparing single-path `read` calls per
@@ -473,6 +514,245 @@ measured mechanism, not a measured token saving, until the next audit shows the 
 ## Database reads: `db-skim` replaces raw `psql -c` (~/bin, tests in ~/bin/tests/test_db_skim.py)
 
 Raw `psql` output was unbounded and the audit classified it `shell:other`; the audited conversation conv-e93d357a8bccd38f ran 115 psql-like calls returning 282k chars. Use `~/bin/db-skim 'SQL' ...` (read-only, per-result cap, exact drill logs, errors kept, exit 1 on any ERROR). `psql` is now labelled `shell:psql` (raw) and `db-skim` counts as bounded adoption.
+
+## `list_agents` roster is capped (agentd3, PR #1948, merged 5 Dec 2026 as `ed1a8644`)
+
+`list_agents` was the worst tokens-per-call native tool in the 12-conversation audit of
+5 Dec 2026: 42 calls carrying 700,439 chars of output, 35 oversized, average 16,677 chars
+per call and a worst case of 33,336 chars for a no-argument poll of 59 children. 29% of that
+worst payload was the same summary printed twice — a child that finishes with a completion
+summary stores identical text in `outcome_summary` and `completion_summary`, and the roster
+emitted both — and another 61% was summary tail.
+
+Since `ed1a8644` each roster entry carries **one** summary, `completion_summary`, capped at
+200 runes (`agentListSummaryMaxRunes`); an `outcome_summary`-only child has it moved into
+that field. Replaying the three worst live payloads: 94,626 -> 63,611 chars, a 32.8% cut.
+`wait_for_agent` still returns one child's full 600-rune summary, so use it to wait rather
+than polling this roster: the tool description now says so.
+
+When auditing, `list_agents` calls before 2026-12-05 are a genuine hotspot; after it, treat
+a remaining large total as *polling* cost (calls × roster) rather than payload cost, and
+check whether the agent used `wait_for_agent`. Do not re-propose trimming the roster summary
+further — capping it removed the redundancy and the 200-rune cap is what keeps the roster
+identifying each child.
+
+## Identical failing-call loops are stopped (agentd3, PR #1987, released v1429)
+
+The audit of 7 Dec 2026 showed `task_fully_completed` as a top repeated-input tool. The
+cause was one rejected summary re-sent unchanged: in 60 conversations, seven runs of
+identical failed calls lasted 9 to 297 attempts, while 15 others ended at two or three.
+`internal/pig/repeatguard.go` now ends the turn at the eighth consecutive identical
+failure. It deliberately leaves tool results unedited: appending a warning to them broke
+Nanny's native stall-detection tests in `internal/engine`, which `internal/pig` tests
+alone do not catch.
+
+When auditing, treat longer runs after v1429 as either a daemon restart resetting the
+count or non-consecutive repeats, and inspect the events before proposing a change.
+
+## Guidance contracts are stated once (agentd3, PR #2015, merge 2235bafd8, release v1453)
+
+Every `[agentd3 read guidance]` / `[agentd3 shell guidance]` contract is now sent once while the
+model can still see it, not once per turn. `nativetools.Set.SeedGuidance`
+(`internal/pig/nativetools/guidance_memory.go`) marks the complete contracts found in the history a
+turn sends; a replay boundary or empty history states them again. Repeat raw-read, git, ssh and curl
+calls get no note; a repeat ambiguous shell failure keeps only its stage attribution; `git status`
+and `git diff/show/log` are separate contracts. Nothing needs invoking, and the bounded helpers and
+drill-downs are unchanged.
+
+Measured by replaying real bash calls through old and new code, honouring replay boundaries
+(characters, not billed usage): 10 audited conversations 158,671 -> 54,885; 59 conversations
+426,281 -> 180,638 (931 -> 429 notes).
+
+Verified 8 Dec 2026 on the published binary: a second turn carried only the 147-char shell attribution,
+against 1,260 chars of re-sent contracts on the previous build. The main Mac had not installed v1453
+(updater stuck on a v1451 journal; Praxis 972, then 973), so check `/healthz` before expecting it.
+
+To exercise a published binary without installing it: run it as `agentd3 serve-validation CONFIG.json`
+inside `tools/ci/agentd3-test-fixture.py`, with a database named `agentd3_check_a_<16 hex>` created in
+that private server, a spare loopback port, the real HOME, the provider from
+`~/.config/daz-secrets/provider.toml`, then POST `/v1/shutdown/undrain`. Conversation creation needs
+`source`. The script is attached to Praxis 969.
+
+When auditing after v1453:
+- "No new information" or "already stated earlier in this turn" in a bash result from a newer build is
+  a regression (read-miss and search-path-miss notes are separate and still say it).
+- Helper adoption must not be attributed to note repetition: before the change, the next five read-type
+  calls after a full note used a bounded tool 24.9% of the time, after a repeat note 21.7%.
+- Python/Bash code mode does not seed from history.
+
+Next candidates seen in the 8 Dec 2026 sample, not addressed: the `improve` skill read 56 times
+(271K chars, 19 of 59 conversations); re-reads after replay boundaries (conv-6ee91fdf233cec74
+re-sent about 1.1M chars already seen before a boundary; whether avoidable is unproven).
+`daz file-skim --search` (Praxis 958) had no organic use in its first 22 conversations: only its
+verifier called it (2 calls) against 15 raw `rg -l`/`-c` calls.
+
+A 40-conversation audit that reports `partial` can be honest: on 8 Dec 2026 the only gaps were two
+interrupted bash calls with no terminal event (conv-7597f09932ae5279:82, conv-ce965918932d37e1:1572).
+
+## Gotcha: running the agentd3 full check from an agent shell
+
+The agent bash tool passes sockets on fds 7 and up. `./run component agentd3 check` needs fd 8 free,
+prints `observer control descriptor is already occupied`, and later reports TIMED OUT having proved
+nothing. Launch it detached as `./run component agentd3 check 7>&- 8>&- 9>&- > LOG 2>&1` and write
+the exit status to a file. A fresh worktree also needs `components/agentd3/local/config.toml` and
+`config-test.toml` symlinked from `~/.config/agentd3-ci`.
+
+Targeted store-backed tests in `internal/pig` and `internal/mcpbridge` also need the private fixture:
+from `components/agentd3`, `python3 ../../tools/ci/agentd3-test-fixture.py -- go test -p 1 -count=1 ./internal/pig`.
+A bare `go test` fails them all with `descriptor must name fixture.json inside its owned a3-ci root`.
+
+## Injected messages are context cost too (9 Dec 2026, praxis 994)
+
+The report now has an `Injected messages` section: size by kind (`praxis worker brief`,
+`praxis verifier brief`, `other message`) with `conversation:event=chars`. Tool rankings never show
+these. A 9 Dec sample of 34 conversations held 9 Praxis worker briefs totalling 6.2M characters
+(about 1.55M estimated tokens), more than all `bash` and `read` traffic in the same sample, because
+each carried project 283's whole record (one brief: 694,372 characters). Earlier runs set this aside
+as not tool payload; compare this section with the tool rankings before choosing a target.
+
+Praxis now sends a project section over 30,000 bytes bounded (praxis `ai.ProjectContextBudget`), and
+agents read the rest with `praxis context ID --find 'WORDS' | --task ID | --goal ID [--limit N]`
+instead of `context ID` (1.6M characters), `task show ID` (424k; it repeats every project resource)
+or `goal show ID` (151k). Released as PR #2057 / v1493. Replayed on the real record: brief 694,372 ->
+40,364 characters; installed `--task` 3,134 and `--goal` 3,017 characters.
+
+Adoption check for the next run: worker briefs started after the release should be about 40k in this
+section, and verifier conversations should call `context N --task N`, not `task show N`.
+
+
+When counting what ran after a `sleep` in the same turn, skip the sleep call itself: its
+`tool.requested` event is recorded after `sleep.requested`, so a naive count shows nearly every sleep
+as "followed by a call". Also dedupe by conversation id when samples overlap.
+
+## Completion repair messages repeated the whole request list (9 Dec 2026, praxis 1002)
+
+In the `Injected messages` section, `other message` was the largest line (865 messages, 2.2M chars) and
+most of it was `Completion repair attempt n of 10` messages from the agentd3 completion auditor. Each
+carried every user request so far, and attempts 2..10 for one request carried the same list as attempt 1
+byte for byte (conv-ce965918932d37e1: four identical 44,818-char copies; conv-b0958d4c08b0fd9b: 19
+repairs, 650k chars). Replay on the recorded texts of 8 sampled conversations: 39 rejection repairs,
+1,548,793 -> 728,076 chars (est. 387k -> 182k tokens; a proxy, not billing).
+
+Shipped in daz-agentic PR #2065 (merge a0306237b, installed as v1500; live host binary contains the new text): attempts >= 2 carry a one-sentence pointer (`completionAuditRequestsRepeat`
+in `components/agentd3/internal/engine/completion_audit.go`); attempt 1 and the judge input are unchanged.
+To find which kinds hide in `other message`, group `user.message` texts by their first 70 characters with
+digits masked (`audit_api.events`), not by conversation.
+Adoption check for the next run: repair messages for attempt >= 2 should be ~1.5k chars (grep the first
+line `Completion repair attempt N of 10`), and an `other message` total that no longer grows with attempts.
+Remaining: attempt 1 still re-lists every request (74k chars at 75 requests); the sleep-wake text
+(`You called the sleep tool (reason: ...)`, 74+38+21+20 messages in conv-b0958d4c08b0fd9b, ~100k chars) is next.
+
+## Attempt-1 repairs re-posted the whole cumulative request list (10 Dec 2026, praxis 1008)
+
+The 9 Dec pointer fix (PR #2065) removed attempts >= 2, and adoption held: no attempt >= 2 repair in
+the next 10-conversation sample repeated the list. The remaining cost was attempt 1 itself, because the
+repair budget renews on every new user-authored request, so each new request re-posted the entire
+cumulative list. In the 10 sampled conversations 17 repairs carried 699,262 chars, 336,395 of them in
+9 attempt-1 messages; conv-ce965918932d37e1 posted eight attempt-1 lists (14,320 -> 47,107 chars) and
+four of them were byte-identical 48,633-char copies. A 60-conversation sweep found 26 attempt-1 lists
+totalling 2,378,998 chars (median 36,746, max 678,695).
+
+Shipped in daz-agentic PR #2075 (merge 9f15a38fb, release v1511) and PR #2078 (oversized single
+request): `components/agentd3/internal/engine/completion_audit_requests.go` adds `auditRequests`
+(`Combined` for the judge, `Entries` for presentation). `completionAuditRepairRequestList` keeps the
+newest requests verbatim within 8 KiB, names every earlier request by a 70-rune one-line opening within
+an 8 KiB index, and states the count and characters not repeated; `completionAuditClippedEntry` carries
+the head of a single request larger than the whole budget with `[… N characters omitted …]`. The
+decision agent still receives the unbounded combined text. Replay of the 26 recorded attempt-1 lists:
+2,378,998 -> 237,650 chars (90%); the three worst cases (442,633 / 466,435 / 678,695) land at ~8.2k.
+
+Adoption check for the next run: attempt-1 repairs should be ~1.5-20k chars regardless of how many
+requests accumulated, and should contain `earlier user request(s), N characters in total, are not
+repeated in full here`. Next largest injected kind: the sleep-wake text
+(`You called the sleep tool (reason: ...)`, 46 messages / 39,457 chars in this sample).
+
+## Source navigation: `file-skim --function` / `--outline` named in the read guidance (daz-agentic PR #2090, 10 Dec 2026)
+
+Audit of 10 conversations (Praxis 1015): `shell:grep` 325 calls est 110k, `sed` 89, `cat` 114; helper adoption
+bounded=59 raw=936 (6%). `file-skim --function/--outline` (shipped for Go/JS earlier) had 0 uses while 124 raw
+`grep -n`/`sed -n A,Bp` calls hit one 24,131-line `ui/app.js` in conv-c5aa31ae1e19ecf4 and conv-b15c196e6cb185cd
+(grep for a name, then a guessed sed range). The helper sentence in the oversized-read note and the native read view
+now names both forms. Real operation (conv-b15c196e seq 93, `showTaskLimitsView`): grep+sed pair 1,418 chars over
+2 calls (and the guessed range 5381-5420 was not the function; it lives at 11090-11110); `file-skim --function
+showTaskLimitsView app.js` 969 chars, 1 call, exact lines. Adoption check next run: count `--function` and `--outline`
+in `shell:file-skim` calls (was 0 of 41 file-skim calls); raw grep/sed on `.go`/`.js` files should fall.
+
+## The wake checkpoint's "Current goal" was the harness quoting itself (11 Dec 2026, praxis 1030)
+
+A wake prompt carries a `Progress checkpoint (evidence, not claims):` section whose first line is
+`Current goal:`. It was rendered from the plain newest rows of the conversation, and the newest rows
+around a wake are almost always the daemon's own text: the previous wake prompt, a completion-repair
+instruction, a guidance contract. Measured in the production store over the 911 wakes of 10-11 Dec 2026,
+861 (94%) put harness text in `Current goal` — 857 echoing the previous wake prompt and 4 echoing a repair
+instruction — and only 50 named a request a person wrote, because the real request sat a median of 1,701
+rows (p90 9,297) back, far outside the 24-row tail. Zero of 912 wakes had a non-harness user message inside
+that window. The cost is not only bytes: the woken model was told its obligation was its own previous prompt.
+
+Shipped in daz-agentic (worktree conv-6094af14884edc49):
+`internal/store/progress_checkpoint.go` `ProgressCheckpointTail` keeps the same bounded newest-24 rows and
+`UNION`s in the newest `user.message` whose `data->>'origin'` is not `harness` (LIMIT 1, still one indexed
+read), and `internal/engine/wake_progress.go` `progressCheckpointText` skips harness rows via the new
+`isHarnessMessage`, so the goal is the newest thing a person asked for while the tool receipt is unchanged.
+An absent `origin` (rows written before the field existed) is user-authored and still counts.
+
+Adoption check for the next run: take wakes after the release and confirm each wake prompt's `Current goal:`
+is not a `You called the sleep tool` or `Completion repair attempt` string. Replay query — expect 0 harness
+goal lines and a non-null pin for essentially every wake:
+
+```sql
+WITH wake AS (SELECT conversation_id, seq FROM events
+  WHERE type='user.message' AND data->>'text' LIKE 'You called the sleep tool%' AND ts >= '<release>')
+SELECT count(*) wakes,
+       count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM events u
+         WHERE u.conversation_id=w.conversation_id AND u.type='user.message' AND u.seq<w.seq
+           AND coalesce(u.data->>'origin','') <> 'harness')) no_real_goal
+FROM wake w;
+```
+
+Do not re-propose bounding the `Last verified receipt` line: it is already one clipped 160-rune field.
+
+## Praxis worker brief: "Other project goals" bounded (daz-agentic PR #2131, praxis 1047, 12 Dec 2026)
+
+Audit of 10 conversations: every praxis worker's first user message was ~25,000 chars (3 briefs, 75,169 chars
+total, est 18,793 tokens, chars/4 proxy). The `Other project goals (75 of 75 shown)` section was 6,407-6,566
+chars and identical for every task, though almost none bears on the assignment. Since PR #2131 a bounded brief lists
+only goals whose statement shares a word with the task title (heading `Other project goals sharing words with
+your title`, 2,000-byte budget) plus `N other goals are not listed; open one with --goal ID or find it with --find`.
+Measured on the real 75-goal section: 6,566 -> 79 chars (3 titles) / 258 chars (1 title with a match). Published as release v1562 (build 27ecbf6; the installed `daz` store binary 217808…/bin/daz contains the new text; the running praxis host picks it up on its normal swap). Check in a
+later audit (workers created after that swap): `Other project goals (` should no longer appear in
+`praxis worker brief` messages and the brief should be ~19k chars. Remaining brief cost: completed/remaining task lists
+(~7k) and RESOURCES (~4.6k). Not chosen this run: the 260-line `file-skim --max-chars 0` source reads (deliberate, ~3k
+tokens each, no avoidable step), `AGENTS.md` reads (9-12k chars, once per conversation), `brain_search` (5.6k chars x9).
+Adoption (10 convs, started 2026-12-11/12): bounded=67 (file-skim 55, git-skim 5, md-context 3, rg-skim 3, read:batch 1) vs
+raw=382 (grep 125, head 61, tail 71, cat 37, git 26, sed 23, rg 23).
+
+## Memory-review evidence pasted whole into a scheduled prompt (daz-agentic PR #2151, 12 Dec 2026, praxis 1062)
+
+The audit's `Injected messages` → `other message` line can be one giant message, and no tool ranking
+shows it: `conv-a0207267d70a9a0b:286` was 232,813 characters, the whole evidence JSON that
+`{{agentd3.memory_review_evidence.v1}}` expanded to (121k-252k in six recorded nine-hourly runs).
+The claim now freezes a one-line-per-event overview; complete events come from
+`agentd3-cli memory review-evidence --conversation ID --until WATERMARK --seq 7,40-48`
+(`--overview` shows what a review sees). Measured live on one snapshot: 331,628 -> 38,813 characters
+before any drill-down.
+
+Adoption check for the next run: in the next `Improve Mnemos memory usefulness` conversation, the first
+message should be ~40k characters starting its evidence with `MEMORY REVIEW EVIDENCE OVERVIEW`. Sum the
+drill-down output too: if a run reads most of the evidence back, or cites fewer events than the earlier
+reviews did, the overview is clipping what matters.
+
+Method: open any `other message` over ~50k characters before ranking tools. `audit_api.events` returns the
+full `user.message` text; group by its first line.
+
+Previous-run adoption measured 12 Dec 2026: `file-skim --items` (PR #2141) had 11 calls in 37
+conversations, 10 by its own audit run and 1 by its verifier, so no organic use yet. Candidate cause, not
+yet proven: two different `file-skim` programs resolve here. The harness alias first on PATH has
+`--items` and `--function`; `~/bin/file-skim`, the path this skill and many prompts name, has neither.
+Call bare `file-skim` for those two flags, and check this before shipping another file-skim feature.
+
+Follow-up (PR #2152, v1584): the drill-down prints one compact JSON line. It had been indented by the CLI,
+so 20 events cost 41,299 characters instead of 32,911 and one call passed the 16 KiB bash view. Measure a
+new tool by the CLI stdout the agent receives, not by the server's JSON.
 
 ## Release verification with `live-skim`
 
