@@ -59,6 +59,17 @@ their own command. Replaying the real task-1019 resource list: 19,699 -> 4,738 c
 In a Praxis run, do not open old reports speculatively: search with `context ID --find` first. Next audit:
 check the "praxis worker brief" row in `Injected messages`; expected per brief about 25 KB, not 40 KB.
 
+## Bash search results state each path once (daz-agentic PR #2224, praxis 1104)
+
+A bash command with a `grep`, `rg`, `git grep` or `rg-skim` stage returns consecutive result lines
+of one file as a `path:` heading followed by `  LINE:text` (match) or `  LINE-text` (context). No
+new invocation is needed. The `Full output:` log keeps the raw form, and the native `grep` tool keeps
+its pinned format. When a later command needs a location, join the heading with the line number.
+Replay of 1,755 bash results from 30 conversations started after 2026-12-12: 253 changed, 110,028
+characters saved (3% of bash output, chars not billed tokens), 0 lines lost or reordered. Next audit:
+compare `shell:rg` and `shell:grep` output chars per call (baseline 2,462 and 1,916). Do not add a
+second grouping wrapper.
+
 ## Start with one bounded audit
 
 ```bash
