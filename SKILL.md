@@ -810,3 +810,17 @@ behaviour; do not add another note for git.
 `live-skim` compares the running build with the manifest's per-platform `build_sha`, not the component's
 `source_sha`: a release carries an unchanged component forward, and the old comparison then reported a false
 `NOT VERIFIED` (seen on v1619, 13 Dec 2026).
+
+## task_fully_completed length-rejection loop (daz-agentic PR #2235, praxis 1108)
+
+Audit of 10 conversations (2026-12-15): 933 of 1,160 `task_fully_completed` calls
+were word/character-cap rejections. The rejection already offers the longest fitting
+prefix, but agents copied it back only 28 times; conv-c50aa42e08dfca49 resubmitted
+the same 32-word summary 654 times (events 77748-120371, ~92 min) and
+conv-b0958d4c08b0fd9b had a 101-rejection run. Proxy for the 857 calls that follow a
+first rejection: 593,247 chars of arguments plus results (est. 148K tokens, not billed).
+From PR #2235 the second over-length call in a session stores the fitting prefix
+and the result states exactly what was kept (`store.CutOverlongCompletionSummary`).
+Write the summary at 30 words or fewer the first time; the first over-length call
+still rejects. Check adoption by counting `Invalid completion summary` results per
+conversation in the next audit (expect runs of at most 1).
