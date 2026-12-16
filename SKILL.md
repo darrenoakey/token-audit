@@ -854,3 +854,13 @@ and the result states exactly what was kept (`store.CutOverlongCompletionSummary
 Write the summary at 30 words or fewer the first time; the first over-length call
 still rejects. Check adoption by counting `Invalid completion summary` results per
 conversation in the next audit (expect runs of at most 1).
+
+## Measure a classifier change by replay before quoting it (daz-agentic #2266/#2267, 17 Dec 2026)
+
+A saving estimated from a hand scan (5 calls / 8,221 chars) went into a merged code
+comment and replay did not reproduce it (4 views / 6,987 chars, 0.5% of bash result
+chars), which cost a second PR. Before writing a figure anywhere: pull the sample's
+recorded bash commands and results from `/v1/conversations/ID/events`, then run them
+through the real Go functions from a temporary `_test.go` via `go test -overlay`
+(old source swapped in for the "before" run). Take the total from the recorded results,
+not from the replayed old-code output.
