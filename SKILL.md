@@ -765,6 +765,21 @@ Follow-up (PR #2152, v1584): the drill-down prints one compact JSON line. It had
 so 20 events cost 41,299 characters instead of 32,911 and one call passed the 16 KiB bash view. Measure a
 new tool by the CLI stdout the agent receives, not by the server's JSON.
 
+## Native read view header states helpers once per turn (daz-agentic PR #2252, praxis 1120)
+
+Audit of 10 conversations (2026-12-16) again ranked raw `shell:sed` (199 calls, 148,837
+chars/4 proxy) and `shell:grep` (272 calls, 116,453) first. Most raw read-family calls
+were already capped at 4,000 chars by the bash read view, so the remaining measured
+leak was the header: in conv-897f97f9989ebf4e all 10 native read views carried the same
+805-character bounded-helper sentence (8,051 header chars; 8 later views in one turn
+restated 5,144 characters). `nativeReadView` now includes `boundedHelperText()` only
+on the first native view of a turn (new per-Set `nativeViewHelperStated`, seeded from
+replayed history by `SeedGuidance`); later views keep the measured size, line content
+and exact drill-down without the repeated sentence. Measured replay proxy: 5,144
+chars (~1,286 tokens, not billed) avoided on that conversation. Check adoption next run
+by counting native-view headers longer than 120 chars per turn (expect at most one).
+This does not change helper adoption: bounded share was 69 of 1,112 (0.062) this run.
+
 ## PR-to-live verification with `live-skim` (one command, three verdicts)
 
 `live-skim --pr N --component NAME` follows a daz-agentic change from open PR to the serving release in one
