@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Verify an installed daz release and its running components in one bounded report."""
+"""Verify a daz change from pull request to serving release in one bounded report.
+
+Exit 0: LIVE or INSTALLED. Exit 1: NOT VERIFIED (a check failed or evidence contradicts). Exit 2: PENDING (the
+change is still moving through checks, merge, publish or install), which is what `sleep --watch` should poll.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +18,8 @@ from pathlib import Path
 DEFAULT_COMPONENTS = ("agentd3", "praxis", "nanny")
 DEFAULT_REPO = "darrenoakey/daz-agentic"
 SHA = re.compile(r"[0-9a-f]{40}")
+CHECK_PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+MAX_CHECK_ROWS = 8
 
 
 def brief(value, limit=140):
@@ -33,6 +39,61 @@ def command_json(command, timeout):
         value = None
     detail = brief(result.stderr) or f"exit {result.returncode}, no valid JSON"
     return value, detail if result.returncode or value is None else ""
+
+
+def check_rows(rollup):
+    """Latest result per workflow check from a `gh pr view` statusCheckRollup, as bounded plain rows."""
+    latest = {}
+    for item in rollup if isinstance(rollup, list) else []:
+        if not isinstance(item, dict):
+            continue
+        name = brief(item.get("name") or item.get("context"), 60)
+        key = (str(item.get("workflowName") or ""), name)
+        stamp = str(item.get("startedAt") or "")
+        if key not in latest or stamp >= latest[key][0]:
+            latest[key] = (stamp, item)
+    rows = []
+    for (workflow, name), (_, item) in sorted(latest.items()):
+        if "status" in item:
+            done = str(item.get("status")).upper() == "COMPLETED"
+            detail = str(item.get("conclusion") if done else item.get("status")).lower()
+            state = (
+                ("passed" if str(item.get("conclusion")).upper() in CHECK_PASSED else "failed") if done else "running"
+            )
+        else:
+            detail = str(item.get("state")).lower()
+            state = {"SUCCESS": "passed", "FAILURE": "failed", "ERROR": "failed"}.get(
+                str(item.get("state")).upper(), "running"
+            )
+        run = re.search(r"/actions/runs/(\d+)", str(item.get("detailsUrl") or item.get("targetUrl") or ""))
+        label = f"{workflow} / {name}" if workflow and workflow != name else name
+        rows.append(
+            {"name": brief(label, 90), "state": state, "detail": brief(detail, 24), "run": run and run.group(1)}
+        )
+    return rows
+
+
+def lifecycle(state, checks):
+    """Return (issues, pending) for a pull request in `state` with its latest `checks`."""
+    failed = [row for row in checks if row["state"] == "failed"]
+    running = [row for row in checks if row["state"] == "running"]
+    issues = [f"check failed: {row['name']} ({row['detail']})" for row in failed]
+    pending = []
+    if state == "OPEN":
+        if running:
+            pending.append(f"checks running: {len(running)} of {len(checks)} not finished")
+        elif not failed:
+            pending.append(
+                "PR open; all checks passed, merge not done" if checks else "PR open; no checks reported yet"
+            )
+    elif state == "MERGED":
+        if running:
+            pending.append(
+                f"merged; {len(running)} of {len(checks)} workflow checks still running (publish not finished)"
+            )
+    else:
+        issues.append(f"PR is {state or 'in an unknown state'} and not merged")
+    return issues, pending
 
 
 def manifest_snapshot(root):
@@ -56,10 +117,19 @@ def manifest_snapshot(root):
     return data, target, raw
 
 
-def change_evidence(repo, pull, sha, installed_commit, issues):
+def change_evidence(repo, pull, sha, installed_commit, issues, pending):
     change = {}
     if pull:
-        command = ["gh", "pr", "view", str(pull), "-R", repo, "--json", "state,baseRefName,mergeCommit"]
+        command = [
+            "gh",
+            "pr",
+            "view",
+            str(pull),
+            "-R",
+            repo,
+            "--json",
+            "state,baseRefName,mergeCommit,statusCheckRollup",
+        ]
         data, error = command_json(command, 10)
         row = {"number": pull, "drill": f"gh-ci-skim -R {repo} pr {pull}"}
         change["pr"] = row
@@ -67,10 +137,15 @@ def change_evidence(repo, pull, sha, installed_commit, issues):
             issues.append(f"PR {pull} unverified: {error or 'unexpected response'}")
         else:
             row["state"] = brief(data.get("state"), 24)
+            row["checks"] = check_rows(data.get("statusCheckRollup"))
             merge = data.get("mergeCommit")
             revision = merge.get("oid") if isinstance(merge, dict) else None
+            found, waiting = lifecycle(row["state"], row["checks"])
+            issues.extend(found)
+            pending.extend(waiting)
             if row["state"] != "MERGED" or data.get("baseRefName") != "main" or not SHA.fullmatch(str(revision)):
-                issues.append(f"PR {pull} does not have a verified merge commit on main (state {row['state'] or '?'})")
+                if row["state"] == "MERGED":
+                    issues.append(f"PR {pull} does not have a verified merge commit on main (state {row['state']})")
             else:
                 row["merge_commit"] = revision
                 if sha and sha != revision:
@@ -95,7 +170,14 @@ def change_evidence(repo, pull, sha, installed_commit, issues):
             continue
         row["ancestor"] = base["sha"] == sha and data.get("status") in ("ahead", "identical")
         if not row["ancestor"]:
-            issues.append(f"change is not in {label}")
+            if (
+                label == "installed_release"
+                and change.get("main", {}).get("ancestor")
+                and change.get("pr", {}).get("state") == "MERGED"
+            ):
+                pending.append("merged on main; the installed release does not contain it yet")
+            else:
+                issues.append(f"change is not in {label}")
     return change
 
 
@@ -179,6 +261,16 @@ def render(report):
         print(
             f"PR #{row['number']}: {row.get('state') or 'unknown'} {row.get('merge_commit', '')[:12]} ({row['drill']})"
         )
+    checks = change.get("pr", {}).get("checks", [])
+    for row in checks[:MAX_CHECK_ROWS]:
+        line = f"  check {row['name']}: {row['state']} ({row['detail']})"
+        if row["state"] == "failed" and row["run"]:
+            line += f" drill: gh-ci-skim -R {report['repo']} run {row['run']}"
+        print(line)
+    if len(checks) > MAX_CHECK_ROWS:
+        print(
+            f"  ... {len(checks) - MAX_CHECK_ROWS} more checks (drill: gh-ci-skim -R {report['repo']} pr {change['pr']['number']})"
+        )
     for label in ("main", "installed_release"):
         if label in change:
             row = change[label]
@@ -198,7 +290,7 @@ def render(report):
         count = health.get("other_failures", 0)
         suffix = f"; {count} unhealthy outside requested scope" if count else ""
         print(f"health drill: {health['drill']}{suffix}")
-    for issue in report["issues"]:
+    for issue in report["issues"] + report["pending"]:
         print(f"- {issue}")
     print(report["verdict"])
 
@@ -225,8 +317,8 @@ def main():
     if (args.sha and not SHA.fullmatch(args.sha)) or (args.pr is not None and args.pr <= 0):
         parser.error("use a full commit SHA and a positive PR number")
     root = args.root.expanduser().resolve()
-    report = {"issues": []}
-    issues = report["issues"]
+    report = {"repo": args.repo, "issues": [], "pending": []}
+    issues, pending = report["issues"], report["pending"]
     try:
         manifest, target, raw = manifest_snapshot(root)
     except (OSError, ValueError) as exc:
@@ -253,7 +345,7 @@ def main():
         if not args.no_probe:
             report["health"] = health_evidence(root, builds, manifest["version"], issues)
         if args.pr or args.sha:
-            report["change"] = change_evidence(args.repo, args.pr, args.sha, manifest["commit"], issues)
+            report["change"] = change_evidence(args.repo, args.pr, args.sha, manifest["commit"], issues, pending)
         try:
             _, after_target, after_raw = manifest_snapshot(root)
             if (target, raw) != (after_target, after_raw):
@@ -262,6 +354,8 @@ def main():
             issues.append(f"installation changed or became unreadable: {brief(exc)}")
     if issues:
         report["verdict"] = "NOT VERIFIED: see evidence above"
+    elif pending:
+        report["verdict"] = "PENDING: not live yet; repeat this command through the sleep tool's watch"
     elif args.no_probe:
         report["verdict"] = "INSTALLED: serving not checked"
     else:
@@ -270,7 +364,7 @@ def main():
         print(json.dumps(report, separators=(",", ":")))
     else:
         render(report)
-    return int(bool(issues))
+    return 1 if issues else 2 if pending else 0
 
 
 if __name__ == "__main__":

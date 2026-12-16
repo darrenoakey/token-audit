@@ -765,24 +765,39 @@ Follow-up (PR #2152, v1584): the drill-down prints one compact JSON line. It had
 so 20 events cost 41,299 characters instead of 32,911 and one call passed the 16 KiB bash view. Measure a
 new tool by the CLI stdout the agent receives, not by the server's JSON.
 
-## Release verification with `live-skim`
+## PR-to-live verification with `live-skim` (one command, three verdicts)
 
-After a daz-agentic merge, use `live-skim --pr N --component NAME` on the host being verified instead of
-separate PR, git ancestry, installed manifest/current symlink, and health calls. It checks that the merge
-commit is on main **and in the installed release**, then compares the requested running component's
-health/version/build with the installation. Omit `--pr` for an install-and-serving snapshot; omit
-`--component` to check agentd3, praxis, and nanny. Use `--sha FULL_SHA` for a merged commit without a PR.
+`live-skim --pr N --component NAME` follows a daz-agentic change from open PR to the serving release in one
+bounded report (about 8 lines), replacing separate `gh pr view`, `gh run list`, `gh run view`, `gh release
+view`, `readlink ~/daz-agentic/current`, manifest and `curl .../healthz` calls. It lists the PR's latest
+workflow checks (failed ones carry `gh-ci-skim run ID` drill-downs), proves the merge commit is on main **and
+in the installed release**, then compares the requested running component's health/version/build with the
+installation. Omit `--pr` for an install-and-serving snapshot; omit `--component` to check agentd3, praxis,
+and nanny. Use `--sha FULL_SHA` for a merged commit without a PR.
+
+| Exit | Verdict | Meaning |
+| --- | --- | --- |
+| 0 | `LIVE:` / `INSTALLED:` | merged, in main, in the installed release, serving |
+| 2 | `PENDING:` | still moving: checks running, PR open with passing checks, merged but publish or install not finished |
+| 1 | `NOT VERIFIED:` | a check failed, PR closed unmerged, or evidence contradicts; the cause is listed |
+
+Do not poll it in a loop. Wait with the `sleep` tool's `watch` so a turn is only spent when the state changes:
 
 ```sh
-~/bin/live-skim --pr N --component agentd3
+~/bin/live-skim --pr N --component agentd3 --no-probe   # one snapshot
+# sleep {minutes: 3, watch: "~/bin/live-skim --pr N --component agentd3", reason: "PR N checks/publish"}
 ~/.agents/skills/token-audit/scripts/live-skim --pr N --component agentd3  # direct installed route
 ```
 
 The report names the generation and bounded evidence; `--json` is structured, `--no-probe` only proves
-installation, and a missing or contradictory requested check exits nonzero. Drill into a PR's checks with
-`gh-ci-skim` or the host's full `dazup health --json` as named in the report. `LIVE` covers only the requested
-host/components. It does not prove the PR belongs to a particular component artifact, cover feature
-behavior or other hosts, or attest CI checks. The next token audit tracks
+installation, and a missing or contradictory requested check exits nonzero. For a failing check run the
+named `gh-ci-skim run ID`; for the full host health use `dazup health --json` as named in the report. `LIVE`
+covers only the requested host/components. It does not prove the PR belongs to a particular component
+artifact, cover feature behavior or other hosts. Measured 16 Dec 2026 (praxis 1115): in the 40 most recent
+conversations 525 raw PR/CI/release/health bash calls (`gh run view` 212, `gh pr view` 53, `gh run list` 49,
+`gh release` 35; est. 226k tokens by chars/4, with health curls over-counted) in 32 conversations against 12
+`live-skim` and 3 `gh-ci-skim` uses; the PR-lifecycle states (open, checks running, merged, publishing) were
+not covered by `live-skim` before this change, so agents fell back to raw `gh`. The next token audit tracks
 `shell:live-skim` adoption; compare actual raw-chain call and payload totals, not billed tokens.
 
 ## Waits cost model turns, not tool payload: `sleep` takes a `watch` (daz-agentic PR #2185, 13 Dec 2026, praxis 1080)

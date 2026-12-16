@@ -3,7 +3,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from live_skim import component_build, platform_key
+from live_skim import check_rows, component_build, lifecycle, platform_key
 
 SCRIPT = Path(__file__).resolve().parents[1] / "live-skim"
 LIVE_ROOT = Path.home() / "daz-agentic"
@@ -80,3 +80,73 @@ def test_invalid_commit_is_usage_error():
     result = run("--sha", "main")
     assert result.returncode == 2
     assert "full commit SHA" in result.stderr
+
+
+def run_check(name, workflow, status, conclusion, started, run="49688647580"):
+    return {
+        "__typename": "CheckRun",
+        "name": name,
+        "workflowName": workflow,
+        "status": status,
+        "conclusion": conclusion,
+        "startedAt": started,
+        "detailsUrl": f"https://github.com/darrenoakey/daz-agentic/actions/runs/{run}/job/1",
+    }
+
+
+def test_running_checks_make_an_open_pr_pending_not_failed():
+    rows = check_rows(
+        [
+            run_check(
+                "build, test, merge, publish", "build-test-merge-publish", "IN_PROGRESS", "", "2026-12-16T01:00:03Z"
+            ),
+            run_check("public build and test", "public-pr-build", "COMPLETED", "SUCCESS", "2026-12-16T01:00:04Z", "2"),
+        ]
+    )
+    assert [row["state"] for row in rows] == ["running", "passed"]
+    issues, pending = lifecycle("OPEN", rows)
+    assert issues == [] and pending == ["checks running: 1 of 2 not finished"]
+
+
+def test_failed_check_is_an_issue_with_its_run_id_and_wins_over_pending():
+    rows = check_rows([run_check("tests", "ci", "COMPLETED", "FAILURE", "2026-12-16T01:00:03Z", "77")])
+    assert rows == [{"name": "ci / tests", "state": "failed", "detail": "failure", "run": "77"}]
+    issues, pending = lifecycle("OPEN", rows)
+    assert issues == ["check failed: ci / tests (failure)"] and pending == []
+
+
+def test_rerun_replaces_the_earlier_failed_attempt_of_the_same_check():
+    rows = check_rows(
+        [
+            run_check("tests", "ci", "COMPLETED", "FAILURE", "2026-12-16T01:00:03Z", "1"),
+            run_check("tests", "ci", "COMPLETED", "SUCCESS", "2026-12-16T01:30:00Z", "2"),
+        ]
+    )
+    assert [(row["state"], row["run"]) for row in rows] == [("passed", "2")]
+
+
+def test_status_contexts_and_empty_rollups_are_not_reported_passed():
+    rows = check_rows([{"__typename": "StatusContext", "context": "legacy", "state": "PENDING", "targetUrl": ""}])
+    assert [row["state"] for row in rows] == ["running"]
+    assert lifecycle("OPEN", [])[1] == ["PR open; no checks reported yet"]
+    assert lifecycle("OPEN", check_rows(None))[0] == []
+
+
+def test_merged_pr_with_publish_still_running_is_pending_and_closed_pr_fails():
+    running = check_rows([run_check("publish", "bmp", "QUEUED", "", "2026-12-16T01:00:03Z")])
+    assert lifecycle("MERGED", running)[1] == ["merged; 1 of 1 workflow checks still running (publish not finished)"]
+    assert lifecycle("CLOSED", [])[0] == ["PR is CLOSED and not merged"]
+
+
+def test_live_merged_pr_reports_its_passed_checks():
+    result = run("--pr", MERGED_PR, "--component", "agentd3", "--json")
+    checks = json.loads(result.stdout)["change"]["pr"]["checks"]
+    assert checks and all(row["state"] == "passed" for row in checks), result.stdout
+    assert len(result.stdout) < 4000
+
+
+def test_live_closed_unmerged_pr_is_not_verified_and_names_the_state():
+    result = run("--pr", "2203", "--no-probe")
+    assert result.returncode == 1
+    assert "PR is CLOSED and not merged" in result.stdout
+    assert "NOT VERIFIED:" in result.stdout
