@@ -3,7 +3,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from live_skim import check_rows, component_build, lifecycle, platform_key
+from live_skim import check_rows, component_build, lifecycle, platform_key, shared_paths
 
 SCRIPT = Path(__file__).resolve().parents[1] / "live-skim"
 LIVE_ROOT = Path.home() / "daz-agentic"
@@ -150,3 +150,21 @@ def test_live_closed_unmerged_pr_is_not_verified_and_names_the_state():
     assert result.returncode == 1
     assert "PR is CLOSED and not merged" in result.stdout
     assert "NOT VERIFIED:" in result.stdout
+
+
+def test_merged_pr_whose_rebased_head_ran_no_jobs_reports_the_checks_that_did_run():
+    # CI rebased PR 2298 from d34a2fb and pushed the tested candidate: GitHub lists no check on the final head.
+    result = run("--pr", "2298", "--no-probe", "--json")
+    assert result.returncode == 0, result.stdout + result.stderr
+    pr = json.loads(result.stdout)["change"]["pr"]
+    assert [(row["name"], row["state"], row["detail"]) for row in pr["checks"]] == [
+        ("build-test-merge-publish", "passed", "success on d34a2fb"),
+        ("public-pr-build", "passed", "success on d34a2fb"),
+    ]
+    assert pr["diff"]["files"] == 6 and pr["diff"]["additions"] == 46 and pr["diff"]["deletions"] == 60
+
+
+def test_changed_files_name_their_shared_directory_once():
+    assert shared_paths(["a/b/c.go", "a/b/d/e.go"]) == " under a/b/: c.go, d/e.go"
+    assert shared_paths(["a.go", "b/c.go"]) == ": a.go, b/c.go"
+    assert shared_paths(["a/b.go"]) == ": a/b.go"

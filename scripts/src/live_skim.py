@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import platform
 import re
 import shlex
@@ -20,6 +21,8 @@ DEFAULT_REPO = "darrenoakey/daz-agentic"
 SHA = re.compile(r"[0-9a-f]{40}")
 CHECK_PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 MAX_CHECK_ROWS = 8
+MAX_FILE_NAMES = 8
+CI_SKIM = Path.home() / "bin" / "gh-ci-skim"
 
 
 def brief(value, limit=140):
@@ -71,6 +74,31 @@ def check_rows(rollup):
             {"name": brief(label, 90), "state": state, "detail": brief(detail, 24), "run": run and run.group(1)}
         )
     return rows
+
+
+def tested_head_rows(repo, pull, issues):
+    """Checks for a merged PR whose final head ran none: CI rebased and pushed it before merging.
+
+    gh-ci-skim owns which runs count; an unreadable or check-less answer is an issue, never a silent pass.
+    """
+    data, error = command_json([str(CI_SKIM), "-R", repo, "pr", str(pull), "--json"], 30)
+    checks = data.get("checks") if isinstance(data, dict) else None
+    if error and not checks:
+        issues.append(f"PR {pull} checks unverified: {error}")
+        return []
+    if not checks:
+        issues.append(f"PR {pull} has no check run on its head or any earlier pushed head")
+        return []
+    states = {"success": "passed", "failure": "failed", "pending": "running"}
+    return [
+        {
+            "name": brief(check["workflow"], 90),
+            "state": states.get(check["verdict"], "failed"),
+            "detail": brief(f"{check['conclusion']} on {check['sha'][:7]}", 24),
+            "run": str(check["run"]),
+        }
+        for check in checks
+    ]
 
 
 def lifecycle(state, checks):
@@ -128,7 +156,7 @@ def change_evidence(repo, pull, sha, installed_commit, issues, pending):
             "-R",
             repo,
             "--json",
-            "state,baseRefName,mergeCommit,statusCheckRollup",
+            "state,baseRefName,mergeCommit,statusCheckRollup,files,additions,deletions",
         ]
         data, error = command_json(command, 10)
         row = {"number": pull, "drill": f"gh-ci-skim -R {repo} pr {pull}"}
@@ -138,6 +166,15 @@ def change_evidence(repo, pull, sha, installed_commit, issues, pending):
         else:
             row["state"] = brief(data.get("state"), 24)
             row["checks"] = check_rows(data.get("statusCheckRollup"))
+            if row["state"] == "MERGED" and not row["checks"]:
+                row["checks"] = tested_head_rows(repo, pull, issues)
+            files = [item.get("path") for item in data.get("files") or [] if isinstance(item, dict)]
+            row["diff"] = {
+                "files": len(files),
+                "additions": data.get("additions"),
+                "deletions": data.get("deletions"),
+                "paths": files[:MAX_FILE_NAMES],
+            }
             merge = data.get("mergeCommit")
             revision = merge.get("oid") if isinstance(merge, dict) else None
             found, waiting = lifecycle(row["state"], row["checks"])
@@ -251,6 +288,14 @@ def health_evidence(root, builds, version, issues):
     return health
 
 
+def shared_paths(paths):
+    """Name files once: the directory every listed path shares is stated a single time."""
+    common = os.path.commonpath([os.path.dirname(path) for path in paths]) if len(paths) > 1 else ""
+    if not common:
+        return f": {', '.join(paths)}"
+    return f" under {common}/: {', '.join(path[len(common) + 1 :] for path in paths)}"
+
+
 def render(report):
     release = report.get("release")
     if release:
@@ -261,6 +306,14 @@ def render(report):
         print(
             f"PR #{row['number']}: {row.get('state') or 'unknown'} {row.get('merge_commit', '')[:12]} ({row['drill']})"
         )
+    diff = change.get("pr", {}).get("diff")
+    if diff and diff["files"]:
+        more = diff["files"] - len(diff["paths"])
+        suffix = (
+            f", +{more} more (gh pr diff {change['pr']['number']} -R {report['repo']} --name-only)" if more > 0 else ""
+        )
+        head = f"  files {diff['files']} +{diff['additions']} -{diff['deletions']}"
+        print(f"{head}{shared_paths(diff['paths'])}{suffix}")
     checks = change.get("pr", {}).get("checks", [])
     for row in checks[:MAX_CHECK_ROWS]:
         line = f"  check {row['name']}: {row['state']} ({row['detail']})"
