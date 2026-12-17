@@ -815,6 +815,25 @@ conversations 525 raw PR/CI/release/health bash calls (`gh run view` 212, `gh pr
 not covered by `live-skim` before this change, so agents fell back to raw `gh`. The next token audit tracks
 `shell:live-skim` adoption; compare actual raw-chain call and payload totals, not billed tokens.
 
+## Verifier PR evidence: brief the existing report, and check it is right first (18 Dec 2026, praxis 1148)
+
+52 praxis verifier conversations: 182 calls (498k chars, mixed with diffs) gathered PR, check, merge, release
+and health evidence; `gh-ci-skim` had 0 uses there and `live-skim` 17. Two causes, two fixes:
+
+- `gh-ci-skim pr` reported **failure** for merged PRs whose final head was rebased and pushed by CI (runs with
+  zero jobs: 3 of the last 30 merged PRs), and `live-skim` showed no checks for them. Both now judge the runs
+  that ran jobs and name the tested sha; `gh-ci-skim pr N --json` is the single owner of that rule.
+- The praxis verifier brief now names `live-skim --pr N` (it also lists changed files) when the host has it.
+
+Replay proxy (chars, not billed): re-running only the 79 `gh pr view`/`checks` calls of 41 verifiers gave
+96,878 chars (each capped at 4,000) against 51,201 for one report each. A strict whole-call replay (only calls
+made entirely of report-covered stages) found just 8 calls: 20,928 to 8,462 chars. So the saving is small until
+verifiers stop mixing PR reads with diffs and tests. Next audit: count verifier conversations that start with
+`live-skim` and their raw `gh pr|run` calls.
+
+Rejected here: capping for-loop read output at 4,000 chars (about 7k tokens in 10 conversations, and 44% of
+truncated reads were re-touched within 3 calls).
+
 ## Waits cost model turns, not tool payload: `sleep` takes a `watch` (daz-agentic PR #2185, 13 Dec 2026, praxis 1080)
 
 Rank waits by recorded `turn.completed` usage, not by tool payload. In 40 conversations (one sync incident
