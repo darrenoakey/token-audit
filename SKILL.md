@@ -864,3 +864,17 @@ recorded bash commands and results from `/v1/conversations/ID/events`, then run 
 through the real Go functions from a temporary `_test.go` via `go test -overlay`
 (old source swapped in for the "before" run). Take the total from the recorded results,
 not from the replayed old-code output.
+
+## Unchanged timer wake omits the already-shown watch output (daz-agentic PR #2288, praxis 1140)
+
+Audit of 10 conversations (2026-12-18): 944 sleep-wake prompts (829,529 of 2,092,146 `other message`
+chars) and 1.74M estimated tool tokens; raw `shell:grep` 631 calls / 215,862 proxy, `shell:sed` 207 /
+189,323, `shell:tail` 684 / 173,111, `sleep` tool 966 calls / 112,295 (345 of 916 watched sleeps in
+conv-b0958d4c08b0fd9b). The watched-sleep timer wake echoed the watch command and its full output
+("Your watch output is unchanged since you armed it.\nWatch `cmd` exit N:\n<out>") even though the
+arm's own tool result showed the same reading in the previous turn. In the sample 280 unchanged timer
+wakes matched their arm output 280/280: 121,170 watch-section chars; a one-line stub (exit code and
+output chars) is 30,680 chars, saving 90,490 chars (~22,622 est tokens chars/4 proxy, not billed
+usage). Changed observations, early change wakes and failed watches keep the full section.
+Check adoption next run: timer wakes whose watch digest equals the arm digest should carry no `Watch \``
+command line or output; count them in `user.message` texts (digest comparison via the arm result).
