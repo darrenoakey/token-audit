@@ -17,7 +17,7 @@ work requires research, design, debugging or coding.
 
 Do not use `sed -n`, `cat` or `grep` for source or text reads. Use
 `file-skim FILE:START-END`, `file-skim --grep REGEX -C N FILE...` or `file-skim --tail N FILE...` (last N numbered lines; replaces raw `tail -n N FILE`) or `file-skim --head N FILE...` (first N numbered lines; replaces raw `head -n N FILE`, same budget and drill-down as `FILE:1-N`)
-for reads, and `~/bin/rg-skim PATTERN PATH...` for tree searches. In bash, never substitute raw `grep`/`rg` for a search: `rg-skim` provides complete counts, bounded match previews and exact paging, and accepts repeated `-e` patterns in one invocation. For searching known files, `file-skim --grep ... --hits` lists all matching lines with budgeted, exact drill-down; do not pipe raw search output through `head`, which may hide later matches. If the helper is unavailable or fails, report that explicitly rather than silently falling back to unbounded output. When several targets are known, pass them together to one `file-skim` invocation (it accepts multiple files and apportions a shared budget via `--max-total-chars`); use `file-skim --grep REGEX -C N FILE...` to get matches with context across several files in one call instead of a search followed by reads. Do not re-read an unchanged file/range: retain its numbered excerpt and drill only into exact omitted ranges. This cuts repeated helper round trips while preserving numbered evidence and explicit truncation.
+for reads, and `~/bin/rg-skim PATTERN PATH...` for tree searches. In bash, never substitute raw `grep`/`rg` for a search: `rg-skim` provides complete counts, bounded match previews and exact paging, and accepts repeated `-e` patterns in one invocation. When context around a match is the point, use `rg-skim -C N PATTERN PATH...` instead of raw `grep -C` followed by a read around the match: context lines print with a `-` separator (matches `:`), overlapping blocks merge, and the whole block stays inside the same 4,000-char budget with the usual exact `--offset` paging. For searching known files, `file-skim --grep ... --hits` lists all matching lines with budgeted, exact drill-down; do not pipe raw search output through `head`, which may hide later matches. If the helper is unavailable or fails, report that explicitly rather than silently falling back to unbounded output. When several targets are known, pass them together to one `file-skim` invocation (it accepts multiple files and apportions a shared budget via `--max-total-chars`); use `file-skim --grep REGEX -C N FILE...` to get matches with context across several files in one call instead of a search followed by reads. Do not re-read an unchanged file/range: retain its numbered excerpt and drill only into exact omitted ranges. This cuts repeated helper round trips while preserving numbered evidence and explicit truncation.
 
 To find which files contain a pattern before reading them, the native `grep` tool with `output: "files"`
 (daz-agentic PR #997, released v488) returns each matching file with its exact match
@@ -69,6 +69,26 @@ Replay of 1,755 bash results from 30 conversations started after 2026-12-12: 253
 characters saved (3% of bash output, chars not billed tokens), 0 lines lost or reordered. Next audit:
 compare `shell:rg` and `shell:grep` output chars per call (baseline 2,462 and 1,916). Do not add a
 second grouping wrapper.
+
+## Search with context: `rg-skim -C N` (~/bin, 18 Dec 2026, praxis 1159)
+
+The 10-conversation audit ranked `shell:grep` first (230 calls, est 78,975, 9 conversations;
+chars/4 proxy, not billed), ahead of `shell:tail` (156, est 62,704) and `shell:sed` (94,
+est 60,563). Helper adoption was bounded 110 against raw 1,001 (share 0.099). `rg-skim`
+had no context option, so a search that needed surrounding lines still went to raw
+`grep -C` (unbounded, or capped to a head/tail view that drops the middle) and often a
+follow-up read around the match. `rg-skim -C N` now prints N numbered context lines per
+previewed match inside the existing budget: complete counts are unchanged, overlapping
+blocks do not repeat context lines, truncation names the exact next `--offset`, and
+search errors still fail with their status (bad pattern exit 2, no match exit 1).
+Measured on the audited conv-6cc29c72824b45b1 workflow (`startLocalUI` in
+components/agentd3/tests/bdd): raw `grep -rn -C 3` returned 8,175 chars; one
+`rg-skim -C 3` call returned 4,657 chars with all 14 matches counted across 11 files and
+the first 7 with full context; paging at the named offsets recovered all 14 match lines
+(0 lost). Remaining limitation: context is per match block, so a match already shown as
+context prints again with `:` when its own block is emitted — that line is what marks it.
+Next audit: compare `shell:grep` calls and output chars per call against this run, and
+count `shell:rg-skim` calls carrying `-C` indirectly via falling raw `grep` volume.
 
 ## Start with one bounded audit
 
