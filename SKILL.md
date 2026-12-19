@@ -917,3 +917,21 @@ output chars) is 30,680 chars, saving 90,490 chars (~22,622 est tokens chars/4 p
 usage). Changed observations, early change wakes and failed watches keep the full section.
 Check adoption next run: timer wakes whose watch digest equals the arm digest should carry no `Watch \``
 command line or output; count them in `user.message` texts (digest comparison via the arm result).
+
+## Cache re-writes are invisible to payload rankings (daz-agentic PR #2343, praxis 1179)
+
+The ranked tables count tool payload. They cannot see a turn that pays to write the whole conversation
+to the prompt cache again. For Claude conversations read `turn.completed` events: in
+`data.usage.iterations[0]`, `cache_creation_input_tokens` far above `cache_read_input_tokens` on a turn
+that followed the previous one within the cache lifetime (1h) is a re-write. Check this before ranking
+payload hotspots. In conversations updated 18 to 20 Dec 2026, 303 such turns (over 30k written, over half
+of the context) carried 110.4M cache-write tokens in 13 conversations; 107.5M of those were one
+conversation that woke from `sleep` 277 times. Recorded usage, not a bill.
+
+Cause: each turn rebuilds the Claude session, and Claude Code's message marker sat after an environment
+block the next rebuild does not replay. PR #2343 marks the last replayed block
+(`components/agentd3/runtime/claude-agent-sdk/bridge.mjs`); nothing needs invoking. Live haiku test:
+next turn read 0 / wrote 61,442 before, read 61,021 / wrote 420 after. Still unfixed: the API looks back
+about 20 blocks from a marker, so the turn after one with roughly ten or more tool calls re-writes
+(measured at 30 calls). Adoption check: after the release, sleep wakes of small turns should show cache
+read near the context size; a re-write there is a regression.
