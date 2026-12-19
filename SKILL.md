@@ -935,3 +935,21 @@ next turn read 0 / wrote 61,442 before, read 61,021 / wrote 420 after. Still unf
 about 20 blocks from a marker, so the turn after one with roughly ten or more tool calls re-writes
 (measured at 30 calls). Adoption check: after the release, sleep wakes of small turns should show cache
 read near the context size; a re-write there is a regression.
+
+## Repeat sleep wakes state the progress checkpoint once (daz-agentic PR #2354, praxis 1189)
+
+Injected prompts are context with no tool call, so the ranked tool tables miss them: read the audit's
+`Injected messages` section and split `other message` by first line before ranking. In the 30 newest
+conversations (19-20 Dec 2026) 1,170 sleep wakes carried 1.15M characters and 487,987 of them were the
+progress checkpoint, although 1,137 wakes repeated the previous goal. A repeat wake now carries one line,
+`Progress checkpoint: goal unchanged since an earlier wake; do not redo verified work.`; nothing needs
+invoking. Replaying the recorded wakes: 857 become that line, checkpoint text 487,987 -> 204,842
+characters (chars, not billed). Adoption check: after the release, count wakes by goal and expect a full
+`Current goal:` roughly once per 24 rows, not once per wake.
+
+The audit reads each sampled conversation's whole history, so long-lived conversations surface costs that
+are already fixed (old completion-repair prompts, fixed by PRs #2065 and #2075). Check event timestamps
+before picking a target.
+
+Next candidate, filed as praxis 1190: `brain_capture` echoes the stored note back (253 calls, 240,138
+result characters in the same sample).
