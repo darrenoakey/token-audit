@@ -217,9 +217,13 @@ def test_live_analysis_and_missing_result_coverage():
     # Select the most recent completed conversation that made tool calls. The live recorder
     # stores MCP results unwrapped, so the live window may hold no content envelope; the
     # content-envelope path is asserted deterministically by the output_size unit tests.
+    # A long-running conversation can hold hundreds of thousands of events, which only tests how
+    # fast the daemon pages them, so the sample is the newest one that fits the test's time limit.
     events, rows, records = [], [], []
     for candidate in api.conversations(BASE, 100, ""):
         detail = api.detail(BASE, candidate["id"])
+        if detail["last_seq"] > 20_000:
+            continue
         events = api.events(BASE, candidate["id"], detail["last_seq"])
         rows, issues, records = analysis.calls(candidate["id"], events)
         if rows:
