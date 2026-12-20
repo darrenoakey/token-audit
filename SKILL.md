@@ -90,6 +90,20 @@ context prints again with `:` when its own block is emitted — that line is wha
 Next audit: compare `shell:grep` calls and output chars per call against this run, and
 count `shell:rg-skim` calls carrying `-C` indirectly via falling raw `grep` volume.
 
+## Watched sleep: `rearm` (daz-agentic PR #2366/#2367, praxis 1198, 20 Dec 2026)
+
+Every wake of a watched sleep was followed by a new call that rewrote the same
+reason and shell command. Recorded sleeps of 19-20 Dec 2026: 770 same-command
+re-arms in 22 conversations. `sleep {minutes, rearm: true}` now repeats the
+previous arm's reason and watch, and an arm that reads what the previous one read
+returns one line instead of the output. Replay (chars, not billed tokens):
+results 153,580 -> 128,608 (automatic); arguments 510,510 -> 141,415 (only when
+the model passes `rearm`; a ceiling until measured). Next audit: for `sleep` calls
+in conversations started after the install, count `rearm` calls against calls
+that resend the previous `watch` string unchanged. The ranked report does not
+separate them; read the `sleep` arguments from the events. Do not add another
+sleep wrapper.
+
 ## Start with one bounded audit
 
 ```bash
