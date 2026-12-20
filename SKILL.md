@@ -967,3 +967,18 @@ before picking a target.
 
 Next candidate, filed as praxis 1190: `brain_capture` echoes the stored note back (253 calls, 240,138
 result characters in the same sample).
+
+## Tool definitions are sent on every request: native `find` and `ls` removed (daz-agentic PR #2381, praxis 1204)
+
+The ranked tables count call payload and cannot see the tool catalogue, which every model request carries.
+Rank it too: 10-day call counts per tool name (`tool.requested`) against each definition's size. `find`
+(32 calls) and `ls` (73) duplicated bash (63,229) and cost 1,154 characters on every request: built-in
+definitions 8,221 -> 7,140, system prompt tool list 1,654 -> 1,581 (characters, not billed tokens; about
+290 estimated tokens a request, mostly cache reads). Nothing needs invoking: use `ls` and `find` in bash.
+A `Set` still executes both, so code mode keeps its functions. Adoption check: after the release, no
+direct-mode conversation created since should record a `find` or `ls` `tool.requested`; code-mode calls are
+brokered and do not count.
+
+Known audit defect met in the same run: `shell:cat operation` includes `cat > file <<EOF` writes. Of 297
+such calls in 10 conversations, 149 were file writes carrying 591,598 argument characters, so do not read
+that row as unbounded reading; split heredoc writes out before ranking it.
