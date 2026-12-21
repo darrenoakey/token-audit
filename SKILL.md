@@ -1009,3 +1009,18 @@ When another skill that a prompt reads "in full" exceeds ~12k chars, apply the s
 check) rather than adding another reader. The disk-guard directory is not a git repo: its installed path is the only
 publication. The prompt text itself lives in the owner-credentialed scheduler (`agentd3-cli nanny get` returns 401),
 so it was not edited; it needs no edit because its target file is now the small core.
+
+## Praxis 1221: headingless Markdown lists are searchable by entry text (md-context)
+
+The 10-conversation audit ranked `read:md` first (84,735 est tokens, 38 calls). One file,
+`components/agentd3/docs/UI_GOTCHAS.md` (133KB, 653 lines, one heading, every gotcha a bullet),
+was paged in 14 offset/limit reads (159,544 chars across conv-c8814afc039b71e2 and
+conv-6130951ac5f5eeab) because `md-context` matched heading titles only.
+`md-context QUERY FILE` now falls back to entries (list items and paragraphs) when no heading
+matches or the file has none: ranked best first, 6 per page, 1500 chars per entry with exact
+`file-skim FILE:A-B` drill-down, `--skip N` to page, `--entries` to force it, `--index --entries`
+for a one-line-per-entry map. Measured on UI_GOTCHAS.md: `scroll chat` 3,035 chars,
+`composer height` 1,522, `clipboard copy` 2,014, `session list` 5,331, against 132,753 for the
+whole file. The read tool's Markdown note (daz-agentic PR #2417) names it. The saving per future
+UI-task start is predicted, not yet measured in a live run. `~/bin` has no remote, so md-context is
+committed locally only (126a6a7).
