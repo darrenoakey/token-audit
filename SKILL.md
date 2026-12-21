@@ -994,3 +994,18 @@ hand-composed `df; tmutil destinationinfo; tmutil status; sysctl kern.boottime` 
 disk-guard run, count `disk-wake` calls against `tmutil destinationinfo` calls.
 Note: the audit's `shell:tail operation` row counts any pipeline ending in `| tail`, so those 628 calls are
 mostly diagnostic blocks like this one, not raw file tails.
+
+## Praxis 1220: large skills the scheduled prompt says to "read in full" get split
+
+Audit of 120 conversations (reads of `skills/*/…md` in `read`/`bash` events): `disk-guard/SKILL.md` was read in 54
+calls = 264,740 output chars over 5 conversations (conv-b0958d4c08b0fd9b alone: 18 reads, 95,360 chars,
+events 31-83, 117181-117192, 124883). The scheduled prompt says "Read SKILL.md in full" and the file was 72,314 chars
+(64 KB of dated gotchas/lessons), so every wake paged through all of it. `~/.agents/skills/disk-guard/SKILL.md` is now a
+9,256-char core (one whole `read`) plus `references/gotchas.md`, `references/lessons.md` (byte-identical to the
+removed text) and `references/INDEX.md` (`file:line title`, one line per entry). Wake cost is SKILL.md + INDEX
+(~18.8k chars) plus only the matching sections, from ~72k+ chars. Integrity: `python3 -I
+~/.agents/skills/disk-guard/scripts/check-references.py` (fails if an entry lacks an index line or SKILL.md grows past 12k).
+When another skill that a prompt reads "in full" exceeds ~12k chars, apply the same split (core + references + INDEX +
+check) rather than adding another reader. The disk-guard directory is not a git repo: its installed path is the only
+publication. The prompt text itself lives in the owner-credentialed scheduler (`agentd3-cli nanny get` returns 401),
+so it was not edited; it needs no edit because its target file is now the small core.
