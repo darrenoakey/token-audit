@@ -982,3 +982,15 @@ brokered and do not count.
 Known audit defect met in the same run: `shell:cat operation` includes `cat > file <<EOF` writes. Of 297
 such calls in 10 conversations, 149 were file writes carrying 591,598 argument characters, so do not read
 that row as unbounded reading; split heredoc writes out before ranking it.
+
+## Praxis 1215: `disk-wake` replaces the hand-written disk-guard wake probe
+
+The sleeping disk-guard run (conv-b0958d4c08b0fd9b, 3,754 calls, 137,198 events) re-issued a
+hand-composed `df; tmutil destinationinfo; tmutil status; sysctl kern.boottime` block about 400 times
+(157 + 106 + 73 + 48 variants), each returning 900-1,400 chars of unfiltered tmutil text. `~/bin/disk-wake`
+(tests: `~/bin/tests/test_disk_wake.py`) prints the same facts in ~250 chars and shows a failed probe as
+`UNAVAILABLE`. The disk-guard SKILL.md now tells the run to call it. Ceiling, not measurement: 400 calls x
+~650 chars saved is ~260k chars (~65k estimated tokens) in a run of that length. Adoption check: in the next
+disk-guard run, count `disk-wake` calls against `tmutil destinationinfo` calls.
+Note: the audit's `shell:tail operation` row counts any pipeline ending in `| tail`, so those 628 calls are
+mostly diagnostic blocks like this one, not raw file tails.
