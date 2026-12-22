@@ -1033,7 +1033,7 @@ operator config. Never paste the `store/<hex>/bin/daz ... --config` path into a 
 
 This cost is not an audit operation row: it sits inside briefs, outputs and inputs. When ranking, also measure repeated
 literal strings across events. Over 72 conversations since 2026-12-18 the long command appeared 466 times in briefs
-(83,414 chars) and 100 times verbatim in bash inputs. Live: `context 1234 --find` fell from 10,287 to 6,800 chars.
+(83,414 chars) and 100 times verbatim in bash inputs. Live: `context 1234 --find` fell from 10,433 to 6,800 bytes.
 Check adoption by counting `store/[0-9a-f]{64}/bin/daz' praxis` in conversations started after 2026-12-22T02:33Z
 (expected: none).
 
