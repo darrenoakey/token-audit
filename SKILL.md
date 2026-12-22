@@ -1024,3 +1024,18 @@ for a one-line-per-entry map. Measured on UI_GOTCHAS.md: `scroll chat` 3,035 cha
 whole file. The read tool's Markdown note (daz-agentic PR #2417) names it. The saving per future
 UI-task start is predicted, not yet measured in a live run. `~/bin` has no remote, so md-context is
 committed locally only (126a6a7).
+
+## Agents run a bare `praxis` (daz-agentic PR #2430, merge 1f598d0d, release v1852, praxis 1234)
+
+Call Praxis as `praxis doc show ID`, `praxis context ID --find 'WORDS'`, `praxis progress RUN ...`. agentd3 puts `praxis`
+on every agent shell's PATH (beside `agentd3-cli` and `file-skim`) and, without `--config`, its client verbs read the
+operator config. Never paste the `store/<hex>/bin/daz ... --config` path into a command or a `D=` variable.
+
+This cost is not an audit operation row: it sits inside briefs, outputs and inputs. When ranking, also measure repeated
+literal strings across events. Over 72 conversations since 2026-12-18 the long command appeared 466 times in briefs
+(83,414 chars) and 100 times verbatim in bash inputs. Live: `context 1234 --find` fell from 10,287 to 6,800 chars.
+Check adoption by counting `store/[0-9a-f]{64}/bin/daz' praxis` in conversations started after 2026-12-22T02:33Z
+(expected: none).
+
+A listed conversation that resumes before the audit reads it is now skipped, named (`resumed_after_selection`) and
+backfilled, instead of aborting the whole audit.
