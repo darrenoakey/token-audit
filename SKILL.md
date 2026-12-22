@@ -1050,3 +1050,16 @@ v1872 it also refuses one over 2,000 bytes, because the Mnemos index `claim_mosa
 
 Check it by counting `conversation memory text is N characters` in tool output of conversations started after
 2026-12-22T11:30Z; expect only entries over 1,000 characters. Do not raise the character bound without the byte bound.
+
+## Repeat sleep wakes send neither the reason nor the checkpoint again (daz-agentic PR #2460, praxis 1246)
+
+In 30 conversations (21-23 Dec) 760 sleep wakes carried 559k characters, and 364 repeated the sleep reason of the wake
+before word for word. Since PR #2460 a reason already printed in the current engine session (and within the 24-row tail)
+reads `(reason: unchanged since an earlier wake)`, a repeat wake has no `Progress checkpoint` section, and the fixed
+`Next bounded action` line is gone. A session rebuild or daemon restart restates the reason. Replay of the 760 wakes:
+550,516 -> 448,033 bytes (bytes, not billed; assumes no rebuild between wakes). Nothing needs invoking.
+
+Check adoption: in `user.message` texts of conversations started after the release, count wakes whose `(reason:` equals the
+previous wake's (expect only the first after a restart or rebuild) and any `goal unchanged since` line (expect none).
+Next measured candidate: `board_read`/`board_tasks` results (fixed note, sender fields, bodies already seen; about 25k
+estimated tokens in 30 conversations).
