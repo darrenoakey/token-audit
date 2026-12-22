@@ -80,3 +80,17 @@ def test_live_exclusions():
     if origin:
         selected = api.conversations(BASE, 2, [], exclude_origins=[origin])
         assert all(row.get("origin_ref") != origin for row in selected)
+
+
+# ##################################################################
+# resumed conversations
+# A real incomplete record among the targets is skipped and named; a named one still fails closed.
+def test_live_sample_skips_resumed():
+    listed = api.get(BASE, "/v1/conversations?limit=100&sort=updated_at&order=desc")["conversations"]
+    incomplete = next(row for row in listed if row.get("completed") is not True)
+    stable = next(row for row in listed if row.get("completed") is True and 0 < row.get("last_seq", 0) <= 5000)
+    inspected, resumed = audit.inspect_sample(BASE, [incomplete, stable], 1)
+    assert resumed == [incomplete["id"]]
+    assert [summary["id"] for _, _, summary in inspected] == [stable["id"]]
+    with pytest.raises(ValueError, match="is not completed"):
+        audit.inspect_sample(BASE, [incomplete], 1, strict=True)

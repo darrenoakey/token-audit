@@ -37,8 +37,8 @@ def usage(value):
 # ##################################################################
 # one conversation
 # Complete pagination is mandatory; result coverage is explicitly reported separately.
-def inspect_conversation(base, conversation):
-    detail = api.detail(base, conversation)
+def inspect_conversation(base, conversation, detail=None):
+    detail = detail or api.detail(base, conversation)
     if detail.get("completed") is not True:
         raise ValueError(f"Conversation {conversation} is not completed; select a stable completed conversation")
     events = api.events(base, conversation, detail["last_seq"])
@@ -72,6 +72,26 @@ def inspect_conversation(base, conversation):
 
 
 # ##################################################################
+# sample inspection
+# A listed conversation can resume before its detail is read, so backfill from the spares
+# and name what was skipped instead of failing the whole audit. A named conversation stays strict.
+RESUME_SPARES = 10
+
+
+def inspect_sample(base, targets, count, strict=False):
+    inspected, resumed = [], []
+    for target in targets:
+        if len(inspected) == count:
+            break
+        detail = api.detail(base, target["id"])
+        if not strict and detail.get("completed") is not True:
+            resumed.append(target["id"])
+            continue
+        inspected.append(inspect_conversation(base, target["id"], detail))
+    return inspected, resumed
+
+
+# ##################################################################
 # audit report
 # Return bounded ranked evidence rather than all fetched events or arbitrary titles.
 def report(arguments):
@@ -80,7 +100,7 @@ def report(arguments):
         if arguments.conversation
         else api.conversations(
             arguments.api,
-            arguments.count,
+            arguments.count + RESUME_SPARES,
             arguments.skip,
             exclude_origins=arguments.exclude_origin,
             started_after=arguments.started_after,
@@ -89,8 +109,10 @@ def report(arguments):
     if not targets:
         raise ValueError("No completed conversations found; audit cannot establish an opportunity ranking")
     rows, messages, summaries = [], [], []
-    for target in targets:
-        calls, injected, summary = inspect_conversation(arguments.api, target["id"])
+    inspected, resumed = inspect_sample(arguments.api, targets, arguments.count, strict=bool(arguments.conversation))
+    if not inspected:
+        raise ValueError("Every selected conversation resumed before it could be read; retry the audit")
+    for calls, injected, summary in inspected:
         rows.extend(calls)
         messages.extend(injected)
         summaries.append(summary)
@@ -99,7 +121,8 @@ def report(arguments):
         "status": "partial" if partial else "complete",
         "requested_count": arguments.count,
         "sample_count": len(summaries),
-        "sample_shortfall": len(targets) < arguments.count if not arguments.conversation else False,
+        "sample_shortfall": len(summaries) < arguments.count if not arguments.conversation else False,
+        "resumed_after_selection": resumed,
         "method": "Estimated tokens = ceil((argument JSON chars + output content chars)/4), not billed tokens.",
         "limits": [
             "Recorded usage is separate: last_usage and sum of available turn.completed usage records; not full billing.",
@@ -205,6 +228,8 @@ def text_report(result):
     if "inspection" in result:
         lines.append("Inspection (no raw payload): " + json.dumps(result["inspection"], sort_keys=True))
     lines.extend("Limit: " + line for line in result["limits"])
+    if result["resumed_after_selection"]:
+        lines.append("Skipped (resumed after selection): " + ", ".join(result["resumed_after_selection"]))
     if result["sample_shortfall"]:
         lines.append("Sample shortfall: all available completed conversations returned, fewer than requested.")
     return "\n".join(lines)
