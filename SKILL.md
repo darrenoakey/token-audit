@@ -1039,3 +1039,14 @@ Check adoption by counting `store/[0-9a-f]{64}/bin/daz' praxis` in conversations
 
 A listed conversation that resumes before the audit reads it is now skipped, named (`resumed_after_selection`) and
 backfilled, instead of aborting the whole audit.
+
+## Conversation-memory entries: 500-character target, 1,000-character / 2,000-byte accept bound (daz-agentic PRs #2449/#2450, praxis 1241)
+
+In 40 conversations since 2026-12-20, 30 `agentd3-cli memory add` calls in 10 conversations were refused only because an
+entry was over 500 characters (32 entries, median 537, longest 700). 29 of them were followed by a retry, and 20 of those
+retries did nothing except write memory again. Since v1871 the server stores an entry of up to 1,000 characters; since
+v1872 it also refuses one over 2,000 bytes, because the Mnemos index `claim_mosaic_value_idx` cannot hold a value over
+2,704 bytes. 500 characters is still the stated target, so keep writing to it and do not re-type a slightly long entry.
+
+Check it by counting `conversation memory text is N characters` in tool output of conversations started after
+2026-12-22T11:30Z; expect only entries over 1,000 characters. Do not raise the character bound without the byte bound.
