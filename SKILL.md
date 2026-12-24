@@ -1063,3 +1063,20 @@ Check adoption: in `user.message` texts of conversations started after the relea
 previous wake's (expect only the first after a restart or rebuild) and any `goal unchanged since` line (expect none).
 Next measured candidate: `board_read`/`board_tasks` results (fixed note, sender fields, bodies already seen; about 25k
 estimated tokens in 30 conversations).
+
+## `board_read` and `list_agents` name rows the model already holds (daz-agentic PR #2472, praxis 1253)
+
+Both tools returned every standing broadcast and finished child on every call. In 90 conversations of 22-24 Dec 2026
+that was 169,653 characters of broadcast bodies and 132,381 of child rows already shown in the same conversation. A row
+whose exact encoding is in an earlier result of the turn or of the replayed history is now listed by id under
+`unchanged`. Nothing needs invoking; for the text again use `board_read` with `sender_id` or `query`, or
+`wait_for_agent` for a child. Replay of 255 recorded calls in 44 conversations: 612,939 -> 523,769 characters
+(returned characters, not billed tokens).
+
+Check adoption: in conversations started after the release, `board_read`/`list_agents` results should carry
+`unchanged`, and no broadcast body or finished-child row should appear twice between two history boundaries.
+
+Method: the ranked tables do not show a result resending what the transcript already holds. Pull `tool.completed`
+results per conversation and count rows, by their ids, that an earlier result already carried. The 40-conversation
+window of recently created runs misses it: these repeats sit in long-lived conversations, so sample by `updated_at`
+and largest `last_seq` as well.
