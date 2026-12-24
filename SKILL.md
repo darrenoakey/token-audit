@@ -1098,3 +1098,13 @@ sleep {minutes: 3, reason: "...", watch: "cat /tmp/job.status 2>/dev/null", peek
 Check adoption: among `sleep.requested` events with `data.watch`, count those with `data.watch.peek`; among wake
 prompts saying the watch is unchanged, count those with `Peek at this wake` whose turn's only call is `sleep`, and
 those still running a check first. Count wakes per conversation too: one long waiter can be most of the sample.
+
+## Rank tool definitions by who can use them: `send_turn_blocker` offered only when supervised (daz-agentic PR #2496, praxis 1271)
+
+The ranked tables count payload of calls, not definitions, which every request carries. `send_turn_blocker`
+(1,273 bytes of serialized specs) had 164 calls in the 30 days to 2026-12-25, all refused, 148 from conversations
+owning no Nanny task. agentd3 now offers it only to a conversation with exactly one open, scheduled Nanny task
+(a fork child follows its parent's frozen list). Nothing needs invoking. Method: for each conditional tool,
+compare `tool.completed` `is_error` results per `tool.requested` over 30 days; a tool that is almost always refused
+is offered too widely. Adoption check: `send_turn_blocker` calls only in supervised conversations.
+On 2026-12-25 all 31 Nanny tasks had no `next_check_at`, so nobody qualified (follow-up praxis 1273).
