@@ -883,7 +883,8 @@ one unrelated conversation using it unprompted within minutes.
 Adoption check for the next run: in `sleep.requested` events count `data->'watch' IS NOT NULL` against CI/deploy
 waits, and wake causes (`conversation.updated`, `routing=wake`: `watch` vs `timer`). Then recount idle re-check
 turns (a CI wake with at most 3 bash calls, no edit/write, that sleeps again). A timer wake that says the watch
-is unchanged should sleep again with no tool call; bash calls there mean the instruction is being ignored. Watch
+is unchanged should sleep again with no tool call; bash calls there mean the instruction is being ignored (since
+PR #2485 give the check to `peek`, last section). Watch
 output that changes on every run (clocks, durations) wakes every 30 s: look for repeated `watch` wakes.
 
 Measured lead not yet taken: the `git-skim` note appeared in 38 tool results in 28 of 40 conversations, no
@@ -1080,3 +1081,20 @@ Method: the ranked tables do not show a result resending what the transcript alr
 results per conversation and count rows, by their ids, that an earlier result already carried. The 40-conversation
 window of recently created runs misses it: these repeats sit in long-lived conversations, so sample by `updated_at`
 and largest `last_seq` as well.
+
+## `sleep` takes `peek`: the wake carries its own check (daz-agentic PR #2485, praxis 1265)
+
+In 80 conversations started after 22 Dec 2026 12:00 UTC, 555 timer wakes said the watch was unchanged and 341 of
+them still ran exactly one check command before sleeping again (338 printed at most 2,000 bytes). The request after
+each check re-read about 242k context tokens (recorded last-request usage, mostly cache reads). A watched `sleep`
+may now carry `peek`, a read-only command (log tail, `pgrep`, `uptime`) that the daemon runs only at a watched wake
+and puts in the wake prompt; `rearm: true` repeats it. Keep `watch` narrow (the result), put changing progress in
+`peek`. The 341 is a ceiling, not a measured saving; 148 of them were one conversation.
+
+```
+sleep {minutes: 3, reason: "...", watch: "cat /tmp/job.status 2>/dev/null", peek: "tail -n 3 /tmp/job.log; uptime"}
+```
+
+Check adoption: among `sleep.requested` events with `data.watch`, count those with `data.watch.peek`; among wake
+prompts saying the watch is unchanged, count those with `Peek at this wake` whose turn's only call is `sleep`, and
+those still running a check first. Count wakes per conversation too: one long waiter can be most of the sample.
