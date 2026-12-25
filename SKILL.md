@@ -1108,3 +1108,24 @@ owning no Nanny task. agentd3 now offers it only to a conversation with exactly 
 compare `tool.completed` `is_error` results per `tool.requested` over 30 days; a tool that is almost always refused
 is offered too widely. Adoption check: `send_turn_blocker` calls only in supervised conversations.
 On 2026-12-25 all 31 Nanny tasks had no `next_check_at`, so nobody qualified (follow-up praxis 1273).
+
+## Board digests push only related tasks' lifecycle notices (daz-agentic PR #2503, praxis 1276)
+
+Every start, rename and finish notice of every task opened every other task's next turn. In 127 conversations
+updated 23-25 December 2026: 2,383 notices pushed, 2,223 of them (444,020 characters, 968 whole
+`<agentd3-board>` blocks) about tasks the reader never exchanged a direct with and was not family of
+(characters, not billed tokens). Now a notice is pushed only for a direct peer, parent, child or sibling.
+To see another task's outcome, ask for it: `board_read` with `kind: "system"` (last 24h, newest first up to
+`limit`; `query` searches the newest 1000, daz-agentic PR #2506), or `board_tasks` for live tasks.
+
+Check adoption after the release: take `board.delivered` events with `channel: "prompt"`, join their ids to
+`board_messages` and count `kind='system'` rows whose subject is not related to the reader (expected: 0).
+
+Method: these digests are not in the ranked operation tables; the report folds them into `Injected messages:
+other message`. Count `board.delivered` ids by `board_messages.kind` to see them. The audit's 10-conversation
+sample is dominated by any long-lived conversation in it (one had 303,105 events back to November), so rank
+events by timestamp (here: since 23 December, 127 conversations, 14,502 calls) before choosing.
+
+Running the daz-agentic tests for this: `internal/store` and `internal/engine` exceed Go's 10-minute default
+on a loaded laptop; use `python3 ../../tools/ci/agentd3-test-fixture.py -- go test -p 1 ... -run FILTER`
+(several packages without `-p 1` deadlock on the fixture migration).
