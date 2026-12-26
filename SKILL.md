@@ -1139,3 +1139,16 @@ events by timestamp (here: since 23 December, 127 conversations, 14,502 calls) b
 Running the daz-agentic tests for this: `internal/store` and `internal/engine` exceed Go's 10-minute default
 on a loaded laptop; use `python3 ../../tools/ci/agentd3-test-fixture.py -- go test -p 1 ... -run FILTER`
 (several packages without `-p 1` deadlock on the fixture migration).
+
+## A cut bash result states its truncation once (daz-agentic PR #2525, praxis 1295)
+
+A cut result carried two notices, a marker where lines were omitted and a footer, both with the saved file's
+path. Now there is one, where the lines were: `[... lines A-B of N omitted (3.9KB limit); full output: PATH ...]`.
+Only a cut inside the last line keeps a `[Showing lines ...` footer. Nothing needs invoking. Replay of 2,460 cut
+results (25-26 Dec 2026): 290,565 characters saved (chars, not billed tokens), command output identical. Live in v1944.
+Adoption check: no bash result carries both an `omitted` marker and a `[Showing lines` footer.
+
+Method: the ranked tables do not show boilerplate the daemon adds to results. Replay saved full-output files
+(`Full output:` in old results, `$TMPDIR/pi-bash-*.log`) through the old and new function and compare.
+Measured there and not worth doing: raising the 4,000-character read cap. It saved 9.2M characters against
+2.7M of follow-up output spent fetching omitted lines again.
