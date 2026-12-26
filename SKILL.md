@@ -977,7 +977,7 @@ through the new function: 560,447 -> 30,351 characters (not billed tokens), 7 er
 differing content. Live in agentd3 v1935. Adoption check: a successful `brain_capture` result has no `node`.
 
 Next candidate, filed as praxis 1289: `brain_recent` returns notes the caller already received (one
-conversation: 515 calls, 326,729 of 1,024,701 note characters repeated).
+conversation: 515 calls, 294,013 of 840,606 note characters repeated).
 
 ## Tool definitions are sent on every request: native `find` and `ls` removed (daz-agentic PR #2381, praxis 1204)
 
