@@ -40,6 +40,27 @@ def started_at(row):
 
 
 def conversations(api, count, skip, page_size=100, exclude_origins=(), started_after=None):
+    return stable(lambda: walk_conversations(api, count, skip, page_size, exclude_origins, started_after))
+
+
+# ##################################################################
+# stable walk
+# The list is ordered by updated_at, so a live conversation moving between two pages spoils that walk.
+# Start the whole walk again; a list that never holds still is still refused.
+class UnstablePagination(ValueError):
+    pass
+
+
+def stable(walk, attempts=5):
+    for _ in range(attempts - 1):
+        try:
+            return walk()
+        except UnstablePagination:
+            continue
+    return walk()
+
+
+def walk_conversations(api, count, skip, page_size, exclude_origins, started_after):
     skipped = {skip} if isinstance(skip, str) else set(skip)
     cutoff = started_at({"created_at": started_after}) if started_after else None
     selected, seen, previous = [], set(), None
@@ -54,7 +75,7 @@ def conversations(api, count, skip, page_size=100, exclude_origins=(), started_a
                 raise ValueError(f"Malformed conversation row at offset {offset}")
             stamp = row["updated_at"]
             if row["id"] in seen or (previous is not None and stamp > previous):
-                raise ValueError(f"Unstable conversation pagination at offset {offset}; retry audit")
+                raise UnstablePagination(f"Unstable conversation pagination at offset {offset}; retry audit")
             seen.add(row["id"])
             previous = stamp
             if (

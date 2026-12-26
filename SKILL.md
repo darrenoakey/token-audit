@@ -966,8 +966,18 @@ The audit reads each sampled conversation's whole history, so long-lived convers
 are already fixed (old completion-repair prompts, fixed by PRs #2065 and #2075). Check event timestamps
 before picking a target.
 
-Next candidate, filed as praxis 1190: `brain_capture` echoes the stored note back (253 calls, 240,138
-result characters in the same sample).
+The `brain_capture` echo named here earlier is fixed; see the next section.
+
+## `brain_capture` returns the id, not the note (daz-agentic PR #2516, praxis 1288)
+
+Every capture returned the whole stored node: the note just written, plus its metadata. The result is now
+`{"degraded":false,"id":N,"status":"captured"}`, with `stored_content` or `stored_event_type` only when the
+store holds something different. Nothing needs invoking. Replaying the 567 captures of 10 conversations
+through the new function: 560,447 -> 30,351 characters (not billed tokens), 7 error results unchanged, 0
+differing content. Live in agentd3 v1935. Adoption check: a successful `brain_capture` result has no `node`.
+
+Next candidate, filed as praxis 1289: `brain_recent` returns notes the caller already received (one
+conversation: 515 calls, 326,729 of 1,024,701 note characters repeated).
 
 ## Tool definitions are sent on every request: native `find` and `ls` removed (daz-agentic PR #2381, praxis 1204)
 

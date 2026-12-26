@@ -52,3 +52,27 @@ def test_live_api_failures():
         api.get("http://127.0.0.1:1", "/v1/conversations")
     with pytest.raises(ValueError, match="API request failed"):
         api.detail(BASE, "token-audit-nonexistent-conversation")
+
+
+# ##################################################################
+# reordered walk
+# A walk spoiled by a moving conversation runs again; one that never settles is refused after five tries.
+def test_stable_repeats_a_spoiled_walk_and_still_fails_closed():
+    tries = []
+
+    def settles_second_time():
+        tries.append(1)
+        if len(tries) == 1:
+            raise api.UnstablePagination("moved")
+        return tries
+
+    assert len(api.stable(settles_second_time)) == 2
+    spoiled = []
+
+    def never_settles():
+        spoiled.append(1)
+        raise api.UnstablePagination("moved")
+
+    with pytest.raises(api.UnstablePagination):
+        api.stable(never_settles)
+    assert len(spoiled) == 5
