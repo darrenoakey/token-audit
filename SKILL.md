@@ -1152,3 +1152,10 @@ Method: the ranked tables do not show boilerplate the daemon adds to results. Re
 (`Full output:` in old results, `$TMPDIR/pi-bash-*.log`) through the old and new function and compare.
 Measured there and not worth doing: raising the 4,000-character read cap. It saved 9.2M characters against
 2.7M of follow-up output spent fetching omitted lines again.
+
+## Testing agentd3 `internal/pig/nativetools` locally (praxis 1295)
+
+`TestReadDefaultSinglePathIsBoundedLikeABatchEntry` and `TestNonFinalRawReadIsViewedAtReadBudget` fail when the
+bounded helpers are on `PATH` (their names are added to the output), with or without your change. Run with
+`env PATH=<go bin dir>:/usr/bin:/bin:/usr/sbin:/sbin go test ./internal/pig/nativetools`.
+`TestRunTurnDoesNotRepeatGuidanceVisibleInHistory` (`internal/pig`) also failed on the untouched base on 26 Dec 2026.
