@@ -1153,6 +1153,22 @@ Method: the ranked tables do not show boilerplate the daemon adds to results. Re
 Measured there and not worth doing: raising the 4,000-character read cap. It saved 9.2M characters against
 2.7M of follow-up output spent fetching omitted lines again.
 
+## Tool definitions state each rule once (daz-agentic PR #2545, praxis 1301)
+
+`read` repeated its routing and budget rules in the description, `paths` and `max_chars`, and the board tools listed
+alias names beside the real argument. The standard catalogue (20 tools: name, description and compact schema) went
+from 16,638 to 14,084 characters, 2,554 fewer on every request (characters, not billed tokens; mostly cache reads).
+`read` alone went from 3,254 to 1,604. Nothing needs invoking, and the board tools still accept every alias.
+Live in v1965: the cached prompt prefix of a one-line haiku turn fell from 12,293 to 11,431 recorded tokens (two turns
+each side; no other prompt change in the release).
+
+Method: rank definitions by size (marshal `nativetools` `Specs()` plus `mcpbridge.ToolDefinitions(true)` from a
+throwaway test in `internal/pig/tools`), then count each parameter's use in `tool.requested` arguments. Look for a rule
+stated twice and for a listed parameter nobody sends. Largest left: `sleep` 1,799, `read` 1,604, `grep` 1,490,
+`spawn_agent` 1,230 (`fork_at_seq` and `reuse_policy`, 478 characters, had 0 uses in 86 calls, 24 to 27 Dec 2026).
+Adoption check: `read` calls using `paths` were 138 of 903 in that window; a clear fall means the shorter text lost
+a cue.
+
 ## Testing agentd3 `internal/pig/nativetools` locally (praxis 1295)
 
 `TestReadDefaultSinglePathIsBoundedLikeABatchEntry` and `TestNonFinalRawReadIsViewedAtReadBudget` fail when the
