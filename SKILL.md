@@ -1159,8 +1159,8 @@ Measured there and not worth doing: raising the 4,000-character read cap. It sav
 alias names beside the real argument. The standard catalogue (20 tools: name, description and compact schema) went
 from 16,638 to 14,084 characters, 2,554 fewer on every request (characters, not billed tokens; mostly cache reads).
 `read` alone went from 3,254 to 1,604. Nothing needs invoking, and the board tools still accept every alias.
-Live in v1965: the cached prompt prefix of a one-line haiku turn fell from 12,293 to 11,431 recorded tokens (two turns
-each side; no other prompt change in the release).
+Live in v1965: the whole prompt of a one-line haiku turn fell from 13,859 and 13,723 recorded tokens to 13,006 (two
+turns each side), about 700 to 850 fewer; no other prompt change in the release.
 
 Method: rank definitions by size (marshal `nativetools` `Specs()` plus `mcpbridge.ToolDefinitions(true)` from a
 throwaway test in `internal/pig/tools`), then count each parameter's use in `tool.requested` arguments. Look for a rule

@@ -266,8 +266,11 @@ def test_live_analysis_and_missing_result_coverage():
 # ##################################################################
 # live input privacy
 # Whitelisted operation labels must never contain serialized arguments or transcript text.
+# The newest conversation can be any size: 122,142 events took 27.6s to read on an idle machine and
+# failed the 30s timeout under load, so the newest one of ordinary size is read in full.
 def test_live_operation_privacy():
-    conversation = api.conversations(BASE, 1, "")[0]["id"]
+    recent = api.conversations(BASE, 100, "")
+    conversation = next(row["id"] for row in recent if 0 < row["last_seq"] <= 20_000)
     detail = api.detail(BASE, conversation)
     events = api.events(BASE, conversation, detail["last_seq"])
     rows, _, _ = analysis.calls(conversation, events)

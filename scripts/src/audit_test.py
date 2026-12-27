@@ -20,8 +20,14 @@ BASE = "http://127.0.0.1:8620"
 # test, one explicit bound: 90s.
 @pytest.mark.timeout(90)
 def test_live_cli():
+    # A sampled history is read in full by both audits, so the largest recent ones are skipped by id.
+    large = [row["id"] for row in api.conversations(BASE, 100, "") if row["last_seq"] > 20_000]
+    skips = [argument for conversation in large for argument in ("--skip", conversation)]
     completed = subprocess.run(
-        [str(ROOT / "audit-conversations.sh"), "--count", "2", "--json"], check=False, capture_output=True, text=True
+        [str(ROOT / "audit-conversations.sh"), "--count", "2", "--json", *skips],
+        check=False,
+        capture_output=True,
+        text=True,
     )
     report = json.loads(completed.stdout)
     # Exit 2 is the documented provisional result: real recorded streams can carry coverage gaps.
