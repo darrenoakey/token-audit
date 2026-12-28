@@ -1188,3 +1188,21 @@ reads cut, 66 refetched immediately).
 
 Method: call counts and payload tables do not show this. Match the omission marker's offset and limit against the
 next `read` of the same path.
+
+## A completion repair only reminds of older requests (daz-agentic PRs #2605 and #2607, praxis 1329)
+
+The first `Completion repair attempt 1 of 10` message for a request re-posted up to 8 KiB of user requests that are
+already user messages in the same conversation. Older requests are now verbatim only while all verbatim text fits 2 KiB (`completionAuditRepairListBytes`),
+then become one-line openings. The newest request is still verbatim up to 8 KiB (`completionAuditRepairNewestBytes`):
+#2605 first cut that too, and review found ordinary ~6 KiB job briefs clipped to their head (12 of 44 replays),
+which matters after a compaction. The judge still reads the full text. Nothing needs invoking. Replay of 44 recorded
+repairs (rebuilt from their requests, 43 exact at the old value): request-list bytes 325,205 to 209,072, nearly all of
+it in long multi-request conversations; a single-request conversation saves nothing.
+Adoption check: in `Injected messages`, group `user.message` texts by prefix and compare attempt-1 repairs of
+multi-request conversations started after the release with the baseline (44 messages, 325k bytes of request lists,
+28-29 Dec 2026 sample of 42 conversations), and check repaired conversations still finish within the same number of
+attempts, which these changes did not measure.
+
+Method: the audit's `Injected messages` line says only `other message`. Group harness `user.message` texts by
+prefix before picking a target; on this sample sleep wakes (691 messages, 737k characters) were larger than
+completion repairs (73 messages, 456k).
