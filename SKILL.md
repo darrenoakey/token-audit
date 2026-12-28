@@ -1175,3 +1175,16 @@ a cue.
 bounded helpers are on `PATH` (their names are added to the output), with or without your change. Run with
 `env PATH=<go bin dir>:/usr/bin:/bin:/usr/sbin:/sbin go test ./internal/pig/nativetools`.
 `TestRunTurnDoesNotRepeatGuidanceVisibleInHistory` (`internal/pig`) also failed on the untouched base on 26 Dec 2026.
+
+## A single-path native `read` returns up to 20,000 characters whole (daz-agentic PR #2595, praxis 1321)
+
+A read modestly over 12,000 characters came back as head and tail around a hole, and the next call usually re-read
+the file to fill it. A single-path `read` without `max_chars` now returns up to 20,000 characters whole; longer is
+cut to 12,000 as before. Batched and `max_chars` reads are unchanged. Nothing needs invoking: ask for the range in
+one call. Replay of 473 recorded reads: cut results 66 to 13. History replay on later turns still folds a result
+over 16 KiB (`pig/history.go`). Adoption check: share of single-path `read` results containing `[OMITTED` followed
+by a next read of the same path inside the omitted lines (baseline 26-28 Dec 2026, 150 conversations: 74 of 762
+reads cut, 66 refetched immediately).
+
+Method: call counts and payload tables do not show this. Match the omission marker's offset and limit against the
+next `read` of the same path.

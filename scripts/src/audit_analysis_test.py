@@ -219,10 +219,12 @@ def test_live_analysis_and_missing_result_coverage():
     # content-envelope path is asserted deterministically by the output_size unit tests.
     # A long-running conversation can hold hundreds of thousands of events, which only tests how
     # fast the daemon pages them, so the sample is the newest one that fits the test's time limit.
+    # task_fully_completed marks a conversation completed while its last turn is still running, with
+    # no turn.completed usage record yet (seen live: 55s apart), so only an idle one is sampled.
     events, rows, records = [], [], []
     for candidate in api.conversations(BASE, 100, ""):
         detail = api.detail(BASE, candidate["id"])
-        if detail["last_seq"] > 20_000:
+        if detail["last_seq"] > 20_000 or detail.get("status") != "idle":
             continue
         events = api.events(BASE, candidate["id"], detail["last_seq"])
         rows, issues, records = analysis.calls(candidate["id"], events)
