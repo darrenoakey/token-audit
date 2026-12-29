@@ -1240,3 +1240,15 @@ repeat a call, since each costs a whole request. Rejected on the same sample: a 
 budget (every replayed policy added more characters than it removed).
 
 `live-skim --verdict` adoption (praxis 1337): 20 of 20 `live-skim` watches armed after daz-agentic PR #2620 merged.
+
+## Wake child rosters survive a restart (daz-agentic PR #2645)
+
+The sleep wake prompt's "delivered" child set was in memory only, so every release re-sent each waiting
+parent its whole settled/stopped roster: 547 of 634 repeated roster lines over 28-30 Dec 2026 followed a
+daemon restart. It is now rebuilt from the exact lines in recent wake prompts (`store.ShownWakeLines`),
+reset by a fresh engine session or a model change. Replay at 616 wakes of 12 parents: 178,607 -> 88,473
+roster chars. Do not re-propose trimming the roster. The audit's `injected_messages` groups wake prompts
+under "other message", so measure this from `user.message` events whose `idempotency_key` starts `wake:`:
+a repeated `- conv-… "title": state` line across a daemon generation change is a regression.
+Not yet built (measured the same window): completion-repair attempts after the first restate ~1.2k
+characters of fixed guidance (289,500 chars, 235 of 250 in one conversation).
