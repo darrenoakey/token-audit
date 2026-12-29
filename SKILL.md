@@ -646,6 +646,10 @@ Targeted store-backed tests in `internal/pig` and `internal/mcpbridge` also need
 from `components/agentd3`, `python3 ../../tools/ci/agentd3-test-fixture.py -- go test -p 1 -count=1 ./internal/pig`.
 A bare `go test` fails them all with `descriptor must name fixture.json inside its owned a3-ci root`.
 
+If the fixture says `native Auto must be clean ... at pinned revision REV`, the installed `auto` has moved on. Build the
+pin into scratch and put it first on `PATH`: `git -C ~/src/auto worktree add --detach DIR/src REV`, then
+`cd DIR/src/src && go build -o DIR/bin/auto ./cmd/auto`, and remove the worktree afterwards.
+
 ## Injected messages are context cost too (9 Dec 2026, praxis 994)
 
 The report now has an `Injected messages` section: size by kind (`praxis worker brief`,
