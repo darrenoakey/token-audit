@@ -1222,3 +1222,17 @@ attempts, which these changes did not measure.
 Method: the audit's `Injected messages` line says only `other message`. Group harness `user.message` texts by
 prefix before picking a target; on this sample sleep wakes (691 messages, 737k characters) were larger than
 completion repairs (73 messages, 456k).
+
+## A completion summary a few words over 30 is kept (daz-agentic PR #2633, praxis 1347)
+
+`task_fully_completed` refused a 31-word summary, so the model spent another whole request resending it: 32 of 220
+calls in 65 conversations (27-29 Dec 2026), median recorded request payload at those retries 943 KB. 30 words is still
+what is asked for; the agent's own summary is now refused only past 40 words. Nothing needs invoking. Adoption check:
+`tool.completed` outputs starting `Invalid completion summary` per `task_fully_completed` request, in conversations
+started after the release (baseline 32 of 220; replay of those calls through the new rule refuses 1).
+
+Method: the payload tables rank this near zero (23k characters). Also count tool results that only ask the model to
+repeat a call, since each costs a whole request. Rejected on the same sample: a larger or shared batched-`read`
+budget (every replayed policy added more characters than it removed).
+
+`live-skim --verdict` adoption (praxis 1337): 20 of 20 `live-skim` watches armed after daz-agentic PR #2620 merged.
