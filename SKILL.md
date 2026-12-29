@@ -1252,3 +1252,6 @@ under "other message", so measure this from `user.message` events whose `idempot
 a repeated `- conv-… "title": state` line across a daemon generation change is a regression.
 Not yet built (measured the same window): completion-repair attempts after the first restate ~1.2k
 characters of fixed guidance (289,500 chars, 235 of 250 in one conversation).
+Follow-up PR #2646: a claim refuses a wake prompt built before a model change.
+Finish the independent review of the final commit BEFORE opening a ready daz-agentic PR (or keep it
+draft): the workflow merges on green, and #2645 shipped a race that a review reported after the merge.
