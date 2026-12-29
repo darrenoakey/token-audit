@@ -834,9 +834,23 @@ Do not poll it in a loop. Wait with the `sleep` tool's `watch` so a turn is only
 
 ```sh
 ~/bin/live-skim --pr N --component agentd3 --no-probe   # one snapshot
-# sleep {minutes: 3, watch: "~/bin/live-skim --pr N --component agentd3", reason: "PR N checks/publish"}
+# sleep {minutes: 3, reason: "PR N to live", watch: "~/bin/live-skim --pr N --component agentd3 --verdict",
+#        peek: "~/bin/live-skim --pr N --component agentd3 --deadline 16"}
 ~/.agents/skills/token-audit/scripts/live-skim --pr N --component agentd3  # direct installed route
 ```
+
+`--verdict` prints only `LIVE`, `INSTALLED`, `PENDING` or `NOT VERIFIED`, with the same exit code, so the watch
+wakes when the verdict changes and not on each check or step. It names no cause: always pair it with the peek
+above and read the causes before acting on `NOT VERIFIED`. The daemon kills a watch or peek after 20 s, so
+`--verdict` stops the whole check, blocked file reads and child processes included, at 16 s (a larger `--deadline`
+is refused with it) and the peek needs `--deadline 16`. Evidence still missing then is `NOT VERIFIED` and named
+(`no answer within`, `not run`, `evidence incomplete`): rerun without a deadline before calling it a failure.
+
+`NOT VERIFIED` with `root manifest and current generation manifest disagree` can be an install in progress: dazup
+moves `current` before it writes the root `manifest.json`. It can also be an interrupted install or a real
+mismatch, and `state/journal.json` cannot tell them apart (it does not prove the updater is alive), so it stays
+`NOT VERIFIED`. Check again after a few minutes; if it persists, inspect. In an audit of 8 PR jobs (29 Dec 2026),
+13 of 14 such outputs fell inside a recorded install window: a correlation, not proof of the cause.
 
 The report names the generation and bounded evidence; `--json` is structured, `--no-probe` only proves
 installation, and a missing or contradictory requested check exits nonzero. For a failing check run the

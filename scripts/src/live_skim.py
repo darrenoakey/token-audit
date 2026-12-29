@@ -3,6 +3,7 @@
 
 Exit 0: LIVE or INSTALLED. Exit 1: NOT VERIFIED (a check failed or evidence contradicts). Exit 2: PENDING (the
 change is still moving through checks, merge, publish or install), which is what `sleep --watch` should poll.
+Poll with --verdict, and use the same command with --deadline 16 instead as the peek that shows the causes.
 """
 
 from __future__ import annotations
@@ -12,8 +13,13 @@ import json
 import os
 import platform
 import re
+import select
 import shlex
+import signal
 import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 DEFAULT_COMPONENTS = ("agentd3", "praxis", "nanny")
@@ -22,6 +28,13 @@ SHA = re.compile(r"[0-9a-f]{40}")
 CHECK_PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 MAX_CHECK_ROWS = 8
 MAX_FILE_NAMES = 8
+# The daemon kills a sleep watch or peek after 20 s (nativetools.WatchTimeout), which would lose the verdict.
+# The other 4 s are for starting Python, which took over 1 s on a busy host, and for ending the worker.
+WATCH_DEADLINE = 16
+# Without --deadline: above the sum of every command limit, so it only ends a check that is truly stuck.
+REPORT_DEADLINE = 120
+# Evidence commands stop this long before the check itself is killed, so the report can still name them.
+REPORT_MARGIN = 1
 CI_SKIM = Path.home() / "bin" / "gh-ci-skim"
 
 
@@ -34,7 +47,9 @@ def command_json(command, timeout):
     """Keep structured output even when a command uses nonzero to report a negative verdict."""
     try:
         result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired:
+        return None, f"no answer within {timeout:.0f} s"
+    except OSError as exc:
         return None, brief(exc)
     try:
         value = json.loads(result.stdout)
@@ -42,6 +57,103 @@ def command_json(command, timeout):
         value = None
     detail = brief(result.stderr) or f"exit {result.returncode}, no valid JSON"
     return value, detail if result.returncode or value is None else ""
+
+
+class Commands:
+    """Runs evidence commands side by side, each within its own limit and all before `end` (monotonic time)."""
+
+    def __init__(self, end):
+        self.end = end
+        self.pool = ThreadPoolExecutor(max_workers=8)
+
+    def run(self, command, timeout):
+        timeout = min(timeout, self.end - time.monotonic())
+        if timeout <= 0:
+            return None, "not run: the deadline had passed"
+        return command_json(command, timeout)
+
+    def start(self, command, timeout):
+        return self.pool.submit(self.run, command, timeout)
+
+
+def kill_group(group):
+    try:
+        os.killpg(group, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass  # nothing left in it but, at most, the exited worker (macOS answers EPERM for that)
+
+
+def run_check(check, output, end):
+    """Send what `check` finds to the supervisor, then wait to be killed; never returns.
+
+    The commands may have left children. The supervisor could be killed before it cleans up, so this process, whose
+    lifeline watcher is then the only one left to kill the group, must not exit first, however the check ends.
+    """
+
+    def send(kind, value):
+        with open(output, "w", closefd=False) as pipe:
+            pipe.write(json.dumps([kind, value]) + "\n")
+
+    try:
+        check(lambda report: send("report", report), end)
+        send("end", "")
+    except BaseException as exc:  # noqa: BLE001 - reported to the caller as a failed check
+        send("end", f"the check crashed: {type(exc).__name__}: {brief(exc)}")
+    finally:
+        while True:
+            signal.pause()
+
+
+def reports_from(check, seconds):
+    """Run `check(send, end)` in its own process group; return (last report it sent, why it is incomplete or "").
+
+    A blocked file read cannot be interrupted from inside its process, and killing a command leaves that command's
+    children, so the whole check is a group that this process kills on every way out. If this process is itself
+    killed, as the daemon does to a cancelled watch, the lifeline pipe closes and the worker kills the group; the
+    worker therefore never exits by itself.
+    Only a descendant that moves itself to another process group escapes; none of the evidence commands do.
+    """
+    deadline = time.monotonic() + seconds
+    lifeline, alive = os.pipe()
+    results, output = os.pipe()
+    worker = os.fork()
+    if worker == 0:
+        try:
+            os.setpgid(0, 0)
+            os.close(alive)
+            os.close(results)
+            # Hold none of the caller's streams: a worker that cannot die must not keep the watch's output open.
+            null = os.open(os.devnull, os.O_RDWR)
+            for stream in (0, 1, 2):
+                os.dup2(null, stream)
+            threading.Thread(target=lambda: (os.read(lifeline, 1), kill_group(0)), daemon=True).start()
+            run_check(check, output, deadline - REPORT_MARGIN)
+        finally:
+            os._exit(1)  # only reached when the setup failed, before any command was started
+    os.close(lifeline)
+    os.close(output)
+    received, reason = b"", f"the check was stopped at its {seconds:g} s deadline"
+    try:
+        while (left := deadline - time.monotonic()) > 0:
+            if not select.select([results], [], [], left)[0]:
+                break
+            chunk = os.read(results, 65536)
+            if not chunk:
+                reason = "the check ended without a result"
+                break
+            received += chunk
+            if received.endswith(b"\n") and json.loads(received.splitlines()[-1])[0] == "end":
+                reason = json.loads(received.splitlines()[-1])[1]
+                break
+    finally:
+        # The worker is not reaped yet, so its group id cannot have been reused.
+        kill_group(worker)
+        for _ in range(20):  # a process stuck in the kernel must not hold this one
+            if os.waitpid(worker, os.WNOHANG)[0]:
+                break
+            time.sleep(0.025)
+    messages = [json.loads(line) for line in received.splitlines(keepends=True) if line.endswith(b"\n")]
+    return next((value for kind, value in reversed(messages) if kind == "report"), None), reason
 
 
 def check_rows(rollup):
@@ -76,12 +188,12 @@ def check_rows(rollup):
     return rows
 
 
-def tested_head_rows(repo, pull, issues):
+def tested_head_rows(call, pull, issues):
     """Checks for a merged PR whose final head ran none: CI rebased and pushed it before merging.
 
     gh-ci-skim owns which runs count; an unreadable or check-less answer is an issue, never a silent pass.
     """
-    data, error = command_json([str(CI_SKIM), "-R", repo, "pr", str(pull), "--json"], 30)
+    data, error = call.result()
     checks = data.get("checks") if isinstance(data, dict) else None
     if error and not checks:
         issues.append(f"PR {pull} checks unverified: {error}")
@@ -145,8 +257,19 @@ def manifest_snapshot(root):
     return data, target, raw
 
 
-def change_evidence(repo, pull, sha, installed_commit, issues, pending):
-    change = {}
+def ancestry_calls(commands, repo, sha, installed_commit):
+    """Start asking GitHub whether `sha` is in main and in the installed release."""
+    calls = {}
+    for label, target in (("main", "main"), ("installed_release", installed_commit)):
+        endpoint = f"repos/{repo}/compare/{sha}...{target}?per_page=1"
+        row = {"target": target, "drill": shlex.join(["gh", "api", endpoint, "--jq", ".status"])}
+        query = ["gh", "api", endpoint, "--jq", "{status, merge_base_commit}"]
+        calls[label] = (row, None if sha == target else commands.start(query, 10))
+    return calls
+
+
+def change_evidence(commands, repo, pull, sha, installed_commit, issues, pending):
+    change, ancestry = {}, None
     if pull:
         command = [
             "gh",
@@ -158,7 +281,7 @@ def change_evidence(repo, pull, sha, installed_commit, issues, pending):
             "--json",
             "state,baseRefName,mergeCommit,statusCheckRollup,files,additions,deletions",
         ]
-        data, error = command_json(command, 10)
+        data, error = commands.run(command, 10)
         row = {"number": pull, "drill": f"gh-ci-skim -R {repo} pr {pull}"}
         change["pr"] = row
         if error or not isinstance(data, dict):
@@ -166,8 +289,14 @@ def change_evidence(repo, pull, sha, installed_commit, issues, pending):
         else:
             row["state"] = brief(data.get("state"), 24)
             row["checks"] = check_rows(data.get("statusCheckRollup"))
+            merge = data.get("mergeCommit")
+            revision = merge.get("oid") if isinstance(merge, dict) else None
             if row["state"] == "MERGED" and not row["checks"]:
-                row["checks"] = tested_head_rows(repo, pull, issues)
+                call = commands.start([str(CI_SKIM), "-R", repo, "pr", str(pull), "--json"], 30)
+                on_main = data.get("baseRefName") == "main" and SHA.fullmatch(str(revision))
+                if sha or on_main:  # that call is the slow one, so do not wait for it first
+                    ancestry = ancestry_calls(commands, repo, sha or revision, installed_commit)
+                row["checks"] = tested_head_rows(call, pull, issues)
             files = [item.get("path") for item in data.get("files") or [] if isinstance(item, dict)]
             row["diff"] = {
                 "files": len(files),
@@ -175,8 +304,6 @@ def change_evidence(repo, pull, sha, installed_commit, issues, pending):
                 "deletions": data.get("deletions"),
                 "paths": files[:MAX_FILE_NAMES],
             }
-            merge = data.get("mergeCommit")
-            revision = merge.get("oid") if isinstance(merge, dict) else None
             found, waiting = lifecycle(row["state"], row["checks"])
             issues.extend(found)
             pending.extend(waiting)
@@ -191,16 +318,12 @@ def change_evidence(repo, pull, sha, installed_commit, issues, pending):
     if not sha:
         return change
     change["sha"] = sha
-    for label, target in (("main", "main"), ("installed_release", installed_commit)):
-        if target is None:
-            continue
-        endpoint = f"repos/{repo}/compare/{sha}...{target}?per_page=1"
-        row = {"target": target, "drill": shlex.join(["gh", "api", endpoint, "--jq", ".status"])}
+    for label, (row, call) in (ancestry or ancestry_calls(commands, repo, sha, installed_commit)).items():
         change[label] = row
-        if sha == target:
+        if call is None:
             row["ancestor"] = True
             continue
-        data, error = command_json(["gh", "api", endpoint, "--jq", "{status, merge_base_commit}"], 10)
+        data, error = call.result()
         base = data.get("merge_base_commit") if isinstance(data, dict) else None
         if error or not isinstance(base, dict) or not SHA.fullmatch(str(base.get("sha"))):
             issues.append(f"{label} ancestry unverified: {error or 'unexpected compare response'}")
@@ -236,9 +359,13 @@ def component_build(component, key):
     return build if isinstance(build, str) and re.fullmatch(r"[0-9a-f]{7,40}", build) else None
 
 
-def health_evidence(root, builds, version, issues):
-    command = [str(root / "current/daz/bin/daz"), "dazup", "health", "--root", str(root), "--json"]
-    data, error = command_json(command, 30)
+def health_command(root):
+    return [str(root / "current/daz/bin/daz"), "dazup", "health", "--root", str(root), "--json"]
+
+
+def health_evidence(root, call, builds, version, issues):
+    command = health_command(root)
+    data, error = call.result()
     health = {"drill": shlex.join(command), "components": {}}
     if not isinstance(data, list):
         issues.append(f"dazup health unverified: {error or 'unexpected response'}")
@@ -348,29 +475,12 @@ def render(report):
     print(report["verdict"])
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--component", action="append", help="repeat for each component; default agentd3, praxis, nanny"
-    )
-    parser.add_argument("--pr", type=int, help="require this PR's merge commit on main and in the installed release")
-    parser.add_argument(
-        "--sha", type=str.lower, help="require this full commit SHA on main and in the installed release"
-    )
-    parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repository (default: %(default)s)")
-    parser.add_argument("--root", type=Path, default=Path.home() / "daz-agentic")
-    parser.add_argument("--json", action="store_true", help="print the same bounded evidence as JSON")
-    parser.add_argument("--no-probe", action="store_true", help="only prove installation, not serving")
-    args = parser.parse_args()
-    names = tuple(dict.fromkeys(args.component or DEFAULT_COMPONENTS))
-    if len(names) > 8 or any(not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name) for name in names):
-        parser.error("use at most eight valid component names")
-    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,99}/[a-zA-Z0-9_.-]{1,99}", args.repo):
-        parser.error("--repo must be OWNER/REPO")
-    if (args.sha and not SHA.fullmatch(args.sha)) or (args.pr is not None and args.pr <= 0):
-        parser.error("use a full commit SHA and a positive PR number")
+def gather(args, names, send, end):
+    """Collect all evidence into one report, sending it as it grows; `end` bounds the evidence commands."""
+    commands = Commands(end)
     root = args.root.expanduser().resolve()
     report = {"repo": args.repo, "issues": [], "pending": []}
+    send(report)
     issues, pending = report["issues"], report["pending"]
     try:
         manifest, target, raw = manifest_snapshot(root)
@@ -395,16 +505,69 @@ def main():
                 issues.append(f"{name} has no {platform_key()} build identity in the installed manifest")
         report["installed"] = installed
         report["builds"] = builds
-        if not args.no_probe:
-            report["health"] = health_evidence(root, builds, manifest["version"], issues)
+        health = None if args.no_probe else commands.start(health_command(root), 30)
+        change_issues = []
         if args.pr or args.sha:
-            report["change"] = change_evidence(args.repo, args.pr, args.sha, manifest["commit"], issues, pending)
+            report["change"] = change_evidence(
+                commands, args.repo, args.pr, args.sha, manifest["commit"], change_issues, pending
+            )
+        if health:
+            report["health"] = health_evidence(root, health, builds, manifest["version"], issues)
+        issues.extend(change_issues)
+        send(report)  # keeps what was found if the last look at the files blocks
         try:
             _, after_target, after_raw = manifest_snapshot(root)
             if (target, raw) != (after_target, after_raw):
                 issues.append("installation changed during this check; repeat after it settles")
         except (OSError, ValueError) as exc:
             issues.append(f"installation changed or became unreadable: {brief(exc)}")
+    send(report)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--component", action="append", help="repeat for each component; default agentd3, praxis, nanny"
+    )
+    parser.add_argument("--pr", type=int, help="require this PR's merge commit on main and in the installed release")
+    parser.add_argument(
+        "--sha", type=str.lower, help="require this full commit SHA on main and in the installed release"
+    )
+    parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repository (default: %(default)s)")
+    parser.add_argument("--root", type=Path, default=Path.home() / "daz-agentic")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="print the same bounded evidence as JSON")
+    output.add_argument(
+        "--verdict",
+        action="store_true",
+        help="print only LIVE, INSTALLED, PENDING or NOT VERIFIED, for a watch; run without it to see the causes",
+    )
+    parser.add_argument(
+        "--deadline",
+        type=float,
+        metavar="SECONDS",
+        help=f"stop the check after this time; evidence still missing then is NOT VERIFIED (--verdict: {WATCH_DEADLINE})",
+    )
+    parser.add_argument("--no-probe", action="store_true", help="only prove installation, not serving")
+    args = parser.parse_args()
+    names = tuple(dict.fromkeys(args.component or DEFAULT_COMPONENTS))
+    if len(names) > 8 or any(not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", name) for name in names):
+        parser.error("use at most eight valid component names")
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,99}/[a-zA-Z0-9_.-]{1,99}", args.repo):
+        parser.error("--repo must be OWNER/REPO")
+    if (args.sha and not SHA.fullmatch(args.sha)) or (args.pr is not None and args.pr <= 0):
+        parser.error("use a full commit SHA and a positive PR number")
+    if args.deadline is not None and not 2 <= args.deadline <= (WATCH_DEADLINE if args.verdict else 300):
+        parser.error(f"--deadline must be from 2 to 300 seconds, at most {WATCH_DEADLINE} with --verdict")
+    seconds = args.deadline or (WATCH_DEADLINE if args.verdict else REPORT_DEADLINE)
+    report, incomplete = reports_from(lambda send, end: gather(args, names, send, end), seconds)
+    report = report or {"repo": args.repo, "issues": [], "pending": []}
+    issues, pending = report["issues"], report["pending"]
+    if incomplete:
+        issues.append(
+            f"evidence incomplete: {incomplete}"
+            + ("" if "release" in report else f"; the installed release under {args.root} was not read")
+        )
     if issues:
         report["verdict"] = "NOT VERIFIED: see evidence above"
     elif pending:
@@ -413,7 +576,9 @@ def main():
         report["verdict"] = "INSTALLED: serving not checked"
     else:
         report["verdict"] = "LIVE: requested components serve the installed release"
-    if args.json:
+    if args.verdict:
+        print(report["verdict"].partition(":")[0])
+    elif args.json:
         print(json.dumps(report, separators=(",", ":")))
     else:
         render(report)
