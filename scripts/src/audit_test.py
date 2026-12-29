@@ -20,9 +20,11 @@ BASE = "http://127.0.0.1:8620"
 # test, one explicit bound: 90s.
 @pytest.mark.timeout(90)
 def test_live_cli():
-    # A sampled history is read in full by both audits, so the largest recent ones are skipped by id.
-    large = [row["id"] for row in api.conversations(BASE, 100, "") if row["last_seq"] > 20_000]
-    skips = [argument for conversation in large for argument in ("--skip", conversation)]
+    # The CLI contract needs real recorded calls, not arbitrarily large transcripts.
+    recent = api.conversations(BASE, 100, "")
+    eligible = {row["id"] for row in recent if 50 <= row["last_seq"] <= 800}
+    assert len(eligible) >= 2, "need two bounded real conversation histories"
+    skips = [argument for row in recent if row["id"] not in eligible for argument in ("--skip", row["id"])]
     completed = subprocess.run(
         [str(ROOT / "audit-conversations.sh"), "--count", "2", "--json", *skips],
         check=False,

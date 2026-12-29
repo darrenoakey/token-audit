@@ -9,17 +9,22 @@ BASE = "http://127.0.0.1:8620"
 # live pagination
 # Small pages exercise actual offset and event cursor contracts against the daemon.
 def test_live_pagination():
-    recent = api.conversations(BASE, 2, "", page_size=2)
+    # The oldest created_at pages do not reorder when active conversations update.
+    path = "/v1/conversations?sort=created_at&order=asc"
+    first = api.get(BASE, f"{path}&limit=4&offset=0")["conversations"]
+    second = api.get(BASE, f"{path}&limit=2&offset=2")["conversations"]
+    assert len(first) == 4 and [row["id"] for row in second] == [row["id"] for row in first[2:]]
+    recent = api.conversations(BASE, 2, "")
     assert len(recent) == 2
     assert recent[0]["updated_at"] >= recent[1]["updated_at"]
-    skipped = api.conversations(BASE, 1, recent[0]["id"], page_size=2)
-    assert skipped[0]["id"] == recent[1]["id"]
+    skipped = api.conversations(BASE, 1, recent[0]["id"])
+    assert len(skipped) == 1 and skipped[0]["id"] != recent[0]["id"]
     # A stable completed snapshot of moderate size keeps two full drains inside the per-test timeout;
     # the newest conversation may be running and hold hundreds of thousands of events.
     candidates = api.conversations(BASE, 100, "", page_size=100)
-    stable = [row for row in candidates if row.get("completed") is True and 50 <= row.get("last_seq", 0) <= 20000]
-    assert stable, "no completed conversation with 50..20000 events among the 100 most recent"
-    detail = api.detail(BASE, stable[0]["id"])
+    stable = [row for row in candidates if row.get("completed") is True and 50 <= row.get("last_seq", 0) <= 1500]
+    assert stable, "no completed conversation with 50..1500 events among the 100 most recent"
+    detail = api.detail(BASE, min(stable, key=lambda row: row["last_seq"])["id"])
     small = api.events(BASE, detail["id"], detail["last_seq"], page_size=max(17, detail["last_seq"] // 25))
     large = api.events(BASE, detail["id"], detail["last_seq"])
     assert small == large

@@ -1,10 +1,8 @@
 import argparse
 import json
-import subprocess
 import sys
 import urllib.parse
 from datetime import datetime
-from pathlib import Path
 
 import setproctitle
 
@@ -283,29 +281,14 @@ def options():
 
 
 # ##################################################################
-# quality gate
-# Resolve all commands against the script root so callers never need a particular directory.
-def check():
-    root = Path(__file__).resolve().parents[1]
-    commands = [
-        [sys.executable, "-m", "ruff", "check", "src", "run"],
-        [sys.executable, "-m", "ruff", "format", "--check", "src", "run"],
-        [sys.executable, "-m", "pytest", "-q"],
-    ]
-    for command in commands:
-        result = subprocess.run(command, cwd=root, check=False)
-        if result.returncode:
-            return result.returncode
-    return 0
-
-
-# ##################################################################
 # entry point
 # API failures fail closed; missing tool results produce an explicit nonzero partial report.
 def main():
     setproctitle.setproctitle("token-audit")
     arguments = options()
     if arguments.action == "check":
+        from release_check import check
+
         return check()
     try:
         result = report(arguments)
