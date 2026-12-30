@@ -1255,3 +1255,24 @@ characters of fixed guidance (289,500 chars, 235 of 250 in one conversation).
 Follow-up PR #2646: a claim refuses a wake prompt built before a model change.
 Finish the independent review of the final commit BEFORE opening a ready daz-agentic PR (or keep it
 draft): the workflow merges on green, and #2645 shipped a race that a review reported after the merge.
+
+## The daemon writes a turn's `response` memory entry (daz-agentic PR #2668, praxis 1365)
+
+Agents must not `memory add ... response` for a final answer: the daemon records it (origin `turn-result`)
+once the conversation has an entry of the agent's own. Events 29 Dec 17:00 to about 30 Dec 17:00 2026 (AEDT):
+367 of 11,935 tool-calling requests only added memory, 171 of them a `response` right before the final
+answer (median recorded prompt at those turns' last request 450k tokens, n=87, mostly cache reads).
+Adoption check, conversations created after 30 Dec 20:20: requests whose only call is `memory add ...
+response` per completed turn (baseline 171; expect about 0), and `conversation.memory` rows with origin
+`turn-result`. Live check conv-0391474cccc177d6: 2 requests, daemon row at seq 27.
+
+Method, for the next run:
+- The 10-conversation audit sums each sampled conversation's WHOLE history, so weeks-old loops in long
+  conversations lead the ranking (that day's `task_fully_completed` refusals were already fixed). Rank only
+  recent events (praxis 1282 will add the window).
+- Count requests whose only calls are bookkeeping (memory add, board_broadcast, brain_capture): each one
+  replays the whole context and the payload tables rank it near zero.
+- `/v1/conversations/{id}/events` answers 503 "agentd3 is starting" during releases. A fetch that skips
+  errors silently ranked 3 of 132 conversations; retry on 503 and count the skips.
+- Open: 481 wakes in that day only slept again, under the owner's 3-minute sleep cap (praxis 1368, owner
+  decision). Do not lengthen sleeps without it.
