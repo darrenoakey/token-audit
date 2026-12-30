@@ -1260,11 +1260,12 @@ draft): the workflow merges on green, and #2645 shipped a race that a review rep
 
 Agents must not `memory add ... response` for a final answer: the daemon records it (origin `turn-result`)
 once the conversation has an entry of the agent's own. Events 29 Dec 17:00 to about 30 Dec 17:00 2026 (AEDT):
-367 of 11,935 tool-calling requests only added memory, 171 of them a `response` right before the final
-answer (median recorded prompt at those turns' last request 450k tokens, n=87, mostly cache reads).
-Adoption check, conversations created after 30 Dec 20:20: requests whose only call is `memory add ...
-response` per completed turn (baseline 171; expect about 0), and `conversation.memory` rows with origin
-`turn-result`. Live check conv-0391474cccc177d6: 2 requests, daemon row at seq 27.
+367 of 11,935 tool-calling requests only added memory; 171 of them came right before the final answer
+and included a `response`: 89 added nothing else, 82 also added other kinds (median recorded prompt at
+those turns' last request 450k tokens, n=87, mostly cache reads). Top-level conversations only.
+Adoption check, conversations created after 30 Dec 20:20: memory-only requests that include a `response`,
+just before a final answer (baseline 89 alone plus 82 mixed; both should fall), and
+`conversation.memory` rows with origin `turn-result`. Live check conv-0391474cccc177d6: 2 requests, daemon row at seq 27.
 
 Method, for the next run:
 - The 10-conversation audit sums each sampled conversation's WHOLE history, so weeks-old loops in long
@@ -1272,6 +1273,9 @@ Method, for the next run:
   recent events (praxis 1282 will add the window).
 - Count requests whose only calls are bookkeeping (memory add, board_broadcast, brain_capture): each one
   replays the whole context and the payload tables rank it near zero.
+- `/v1/conversations` omits subagent conversations (`kind: native-subagent`), so both this skill's
+  audit and ad-hoc list walks miss them (praxis 1369). For counts that include them, query the
+  store read-only: `db-skim --host 127.0.0.1 --port 5432 --db agentd3 "select ... from events ..."`.
 - `/v1/conversations/{id}/events` answers 503 "agentd3 is starting" during releases. A fetch that skips
   errors silently ranked 3 of 132 conversations; retry on 503 and count the skips.
 - Open: 481 wakes in that day only slept again, under the owner's 3-minute sleep cap (praxis 1368, owner
