@@ -547,6 +547,26 @@ mistake low top-level usage for a cheap delegated workflow.
 
 `argument_fingerprint` hashes the full arguments. Start events carry only some keys (for example `path`); `offset`, `limit` and `max_chars` are on the paired `tool.requested` event. Earlier audits grouped reads by path only, so different ranges of one file were counted as repeats. The corrected audit uses the paired request's arguments when `same_call` confirms they agree. Before the fix: `read` identical-argument repeats 35; after: 1 (same 10 conversations). Earlier published figures of 19 same-turn repeats, 25.8k proxy tokens and 32k tokens are withdrawn.
 
+## Same-turn duplicate lines in raw read-family bash output are elided (daz-agentic PR #2712)
+
+Read-family bash output (raw `sed`/`cat`/`head`/`tail`) is already capped at 4,000 characters per
+call, so the remaining observed waste is content the model already has above in the same turn.
+Measured on the 10-conversation audit of 1 Jan 2027 (excluding the audit's own runs): plain
+file-content bash calls printed 3,793,566 chars, and 213,506 net chars (5.6%, ~53k chars/4 proxy
+tokens) over 299 calls were contiguous runs of >=3 verbatim long lines already printed earlier in
+the same turn, up to 34.5k chars in one conversation. Overlapping `sed` ranges, a second `cat` of a
+document already read and `head` of a file whose middle was read all repeated content;
+`repeatBashStub` only caught an identical command with identical output.
+
+With daz-agentic PR #2712, after a successful read-family command, `bash_shown.go` (`elideShownBash`)
+replaces each qualifying contiguous run of already-shown lines (>=12 chars each, >=150 chars in the
+run) with one marker naming the run (`[... N lines (C chars) already shown earlier in this turn;
+first line: ... ...]`). New lines stay in full; failures keep their full output and error status;
+short lines, `grep`/`rg` filters and non-read commands are untouched; memory is per turn (Set) like
+`repeatBash.go`. This does not teach a helper: agents still pay the first raw read. Adoption measure
+for the next audit: compare plain raw-read output chars per call in conversations created after the
+release publishes with the 1 Jan 2027 baseline, and keep tracking `bounded_share` as before.
+
 ## Adoption measurement
 
 Count bounded helper use (file-skim, rg-skim, shell-skim, remote-probe, md-context, memory-digest, gh-skim, web-skim) against raw `cat`, `sed`, `head`, `tail`, `grep`, `rg` and `ssh`, grouped by conversations started after the change. Post-v728 sample (7 conversations, measured 2026-11-09): bounded 14 (file-skim 9, rg-skim 5) against about 1,323 raw stages. Adoption is still negligible, so a larger change to agent-facing guidance is still the open problem.
