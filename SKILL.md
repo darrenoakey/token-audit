@@ -35,6 +35,15 @@ the bounded error body and return failure. Use `~/bin/gh-skim OWNER/REPO tree|fi
 for GitHub source, rather than fetching repository pages with curl.
 Since daz-agentic PR #1330 (v807) and #1331, an oversized bash call that runs `ssh`, including
 when wrapped by `timeout`, `env` or `nice`, gets an `[agentd3 read guidance]` note naming both helpers.
+Since daz-agentic PR #2698 (ready PR on 31 Dec 2026), the first raw `gh run view/list`,
+`gh pr view/list/checks/status` or `gh release list/view` in a turn gets an
+`[agentd3 read guidance]` note naming `gh-ci-skim` and `live-skim` once, only when they resolve
+on the inherited PATH, and the sentence is seeded from replayed history like the other notes.
+It neither replaces nor truncates the raw output, and writes (`gh pr create/edit/close`), `gh api`
+and already-bounded `gh-ci-skim`/`live-skim` calls stay silent. Measure adoption as the share of
+raw gh query calls (99 calls, 165,065 chars, ~41k chars/4 proxy across 7 of 10 audited
+conversations on 31 Dec 2026) that switch to `gh-ci-skim`/`live-skim` in conversations started
+after the release publishes.
 The audit labels a remote call by its ssh program (`shell:ssh`), not by a quoted `head` or `tail`
 inside it. Before the in-place fix of 2026-11-11 (`split_outside_quotes` in audit_analysis.py), the
 224 ssh calls of conv-c96ef9f012f9a03c were ranked as `shell:head`; this is an unpublished skill-directory edit, not a commit.
