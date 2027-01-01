@@ -113,6 +113,30 @@ conversations started after the install, count `rearm` calls against calls that
 resend the previous `watch` string unchanged. The ranked report does not separate
 them; read the `sleep` arguments from the events. Do not add another sleep wrapper.
 
+## Detached-job waits: `job-status LOG` (~/bin, 1 Jan 2027, praxis 1392)
+
+A 10-conversation audit ranked `shell:head` (455 calls, est 189,239), `shell:sed` (202, 178,981) and
+`shell:grep` (476, 178,130) first, but the avoidable raw-read dump proxies are now tiny (sed 5,805,
+head 4,943, git 2,199) because the 4,000-character read view already caps oversized reads. The
+remaining measured cost is repeated **poll round trips**: hand-composed blocks like
+`date; df -g /; tail -8 JOB.log; pgrep -fl JOB; ls -la JOB.log` and
+`if [ -f JOB.done ]; then ...; else tail -4 JOB.log; fi; grep -c REMOVED JOB.log`. In the same
+sample, 211 calls matching that shape returned 200,149 characters (chars/4 proxy, not billed);
+conv-72b50547a7f7ceed had 163 of them (171,160 chars) around `rmwt.log`, `archsrc.log` and
+`archkitt.log`, and conv-79eadf5782210853 had 36 (15,194 chars) polling the Pig gate log.
+
+`~/bin/job-status LOG [--exit PATH] [--done PATH] [--name PATTERN] [--disk [PATH]] [--tail N]
+[--count REGEX] [--pattern REGEX] [--full] [--reset] [--no-pgrep]` replaces the whole block in one
+bounded call (default 600 chars): it reports `RUNNING pids=...` or `EXITED exit=<code>` from the
+exit/done files and `pgrep`, only the log lines added since the previous call to that log (a cursor
+under `~/.cache/job-status`), `--count` totals, `--disk` free GiB and the delta since the last
+call, and tail verdict lines. Missing logs, markers and failed probes are printed, never skipped;
+anything omitted names `file-skim --tail 40 LOG` or `file-skim --grep REGEX LOG` as the drill-down.
+Exit 0 means still running, 1 means exited, 2 a usage/read error. It is a snapshot: wait with the
+`sleep` tool's `watch` (`~/bin/job-status LOG --full ...` or `--reset` there) rather than polling in a
+loop. Tests: `~/bin/tests/test_job_status.py` (real temp logs and real processes). No remote: the
+installed path is `~/bin/job-status`; the audit counts `shell:job-status` as bounded adoption.
+
 ## Start with one bounded audit
 
 ```bash
