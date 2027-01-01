@@ -45,6 +45,7 @@ COMMANDS = {
     "git-skim",
     "db-skim",
     "live-skim",
+    "job-status",
     # raw psql is the unbounded query route that db-skim replaces; label it so the gap is ranked
     "psql",
 }
@@ -532,6 +533,7 @@ BOUNDED_PROGRAMS = {
     "git-skim",
     "db-skim",
     "live-skim",
+    "job-status",
 }
 
 
