@@ -127,14 +127,17 @@ conv-72b50547a7f7ceed had 163 of them (171,160 chars) around `rmwt.log`, `archsr
 
 `~/bin/job-status LOG [--exit PATH] [--done PATH] [--name PATTERN] [--disk [PATH]] [--tail N]
 [--count REGEX] [--pattern REGEX] [--full] [--reset] [--no-pgrep]` replaces the whole block in one
-bounded call (default 600 chars): it reports `RUNNING pids=...` or `EXITED exit=<code>` from the
-exit/done files and `pgrep`, only the log lines added since the previous call to that log (a cursor
-under `~/.cache/job-status`), `--count` totals, `--disk` free GiB and the delta since the last
-call, and tail verdict lines. Missing logs, markers and failed probes are printed, never skipped;
-anything omitted names `file-skim --tail 40 LOG` or `file-skim --grep REGEX LOG` as the drill-down.
-Exit 0 means still running, 1 means exited, 2 a usage/read error. It is a snapshot: wait with the
-`sleep` tool's `watch` (`~/bin/job-status LOG --full ...` or `--reset` there) rather than polling in a
-loop. Tests: `~/bin/tests/test_job_status.py` (real temp logs and real processes). No remote: the
+bounded call (600-character preview budget plus metadata): it reports `RUNNING`, `EXITED`, or
+`UNKNOWN`, `--count` totals, disk free space, and a preview of changed lines. A per-log cursor
+under `~/.cache/job-status` tracks acknowledged snapshots; every omitted or partial line has exact
+numbered ranges and a snapshot-verified `job-status --drill` command that recovers raw bytes. The
+drill verifies device, inode and a hash of the snapshot prefix: appends are allowed, but replacement
+or rewriting fails closed. The helper does not archive the log. Missing or malformed
+markers and probe failures are reported; a process-name match is not proof of job identity.
+Exit 0 means a process matched, 1 a valid completion marker was found, and 2 means unknown state or
+an error. This is a snapshot, not a waiter: use `sleep` with a *stable* completion-marker `watch`
+and use `job-status` only in `peek`; do not put its changing log output or cursor-mutating flags in
+`watch`. Tests: `~/bin/tests/test_job_status.py` (real temp logs and real processes). No remote: the
 installed path is `~/bin/job-status`; the audit counts `shell:job-status` as bounded adoption.
 
 ## Start with one bounded audit
