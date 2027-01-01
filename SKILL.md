@@ -771,6 +771,24 @@ requests accumulated, and should contain `earlier user request(s), N characters 
 repeated in full here`. Next largest injected kind: the sleep-wake text
 (`You called the sleep tool (reason: ...)`, 46 messages / 39,457 chars in this sample).
 
+## `file-skim --outline --grep` / `--offset` paging (daz-agentic PR #2802, praxis 1398)
+
+`file-skim --outline` filled its 4,000-character budget and stopped at 1,721 of 3,300
+declarations on a 27,653-line `ui/app.js`, leaving `--max-chars 0` (79 KB) as the only
+drill-down. Agents instead ran `grep -n "function NAME" app.js` plus a guessed
+`sed -n 'A,Bp' app.js` (audited 10-conversation sample: shell:sed 298 calls est 259,904,
+the largest operation; 118 `app.js` calls / 87,560 est tokens in conv-a9834aef2c72bf32,
+82 of them `sed` ranges, 82,468 est tokens). The installed `file-skim` now accepts
+`--outline --grep REGEX` (keeps rows whose declaration line matches; the header states
+matching and total declarations) and `--outline --offset N` paging for one file, like
+`--items`. A truncated or paged outline ends with the exact next-page command and the
+unlimited `--max-chars 0` drill; a filter with no declaration match exits 1 naming the
+pattern. Measured on the audited operation (`--outline --grep 'TokenUsage' app.js`):
+924 chars in 1 call vs the recorded grep+guessed-range calls (conv-a9834aef2c72bf32 seq
+645: 3,497 chars; seq 389: 4,098 chars, still a guessed 135-line range). Adoption check
+next audit: count `file-skim --outline --grep/--offset` calls against raw
+`grep -n "function` plus `sed -n A,Bp` on `.js`/`.go` files.
+
 ## Source navigation: `file-skim --function` / `--outline` named in the read guidance (daz-agentic PR #2090, 10 Dec 2026)
 
 Audit of 10 conversations (Praxis 1015): `shell:grep` 325 calls est 110k, `sed` 89, `cat` 114; helper adoption
