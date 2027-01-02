@@ -47,6 +47,7 @@ COMMANDS = {
     "db-skim",
     "live-skim",
     "job-status",
+    "conv-skim",
     # raw psql is the unbounded query route that db-skim replaces; label it so the gap is ranked
     "psql",
 }
@@ -451,6 +452,7 @@ PAYLOAD_FIRST = (
     "git-skim",
     "md-context",
     "memory-digest",
+    "conv-skim",
 )
 
 
@@ -537,6 +539,7 @@ BOUNDED_PROGRAMS = {
     "db-skim",
     "live-skim",
     "job-status",
+    "conv-skim",
 }
 
 

@@ -341,6 +341,19 @@ synthetic `No response requested.`).
    digest measured 3,057 chars against 6,794 for show (31 entries) and 3,786 against
    21,958 (78 entries). It reports `OMITTED` counts, and `--seq A-B [--kind K] --max-chars 0`
    drills in. The audit counts `memory digest` as bounded; `memory show` stays raw.
+   To inspect other conversations' events or structured memory (error mining, reviews,
+   learning loops), use `~/bin/conv-skim summary|events|memory CONV_ID...` instead of
+   curl/python pagination loops over `/v1/conversations/{id}/events` or
+   `agentd3-cli memory show | python3 -c` filters. It accepts several conversations per
+   call, filters (`--type`, `--tool`, `--errors`, `--grep`, `--seq A-B`, `--tail N`,
+   `--kind`, `--last N`), and prints bounded preview lines with an exact drill-down
+   (`--line-chars 0 --max-chars 0`); failures exit 1 and incomplete pagination fails closed.
+   Measured on the audited 2027-01-02 sample (10 conversations, 1,179 tool calls): 90
+   event/memory-mining calls worth ~80k output-chars/4 proxy tokens, 66.6k of them in
+   conv-c40783d9acea3cd7's 70 calls. Replaying seven of those calls with conv-skim gave
+   0.5-4.7x smaller bounded outputs (for example `--errors` over three conversations:
+   10,548 -> 2,429 chars; filtered memory across four conversations: 4,656 -> 1,942 chars)
+   in one call each with drill-downs intact. The audit counts `shell:conv-skim` as bounded.
    To find every match in a file without dropping later ones, use
    `file-skim --grep REGEX --hits FILE...` (or `gh-skim OWNER/REPO files --grep REGEX --hits PATH`).
    It lists every matching line number and text with no context, and any rows that
@@ -599,7 +612,7 @@ release publishes with the 1 Jan 2027 baseline, and keep tracking `bounded_share
 
 ## Adoption measurement
 
-Count bounded helper use (file-skim, rg-skim, shell-skim, remote-probe, md-context, memory-digest, gh-skim, web-skim) against raw `cat`, `sed`, `head`, `tail`, `grep`, `rg` and `ssh`, grouped by conversations started after the change. Post-v728 sample (7 conversations, measured 2026-11-09): bounded 14 (file-skim 9, rg-skim 5) against about 1,323 raw stages. Adoption is still negligible, so a larger change to agent-facing guidance is still the open problem.
+Count bounded helper use (file-skim, rg-skim, shell-skim, remote-probe, md-context, memory-digest, gh-skim, web-skim, conv-skim) against raw `cat`, `sed`, `head`, `tail`, `grep`, `rg` and `ssh`, grouped by conversations started after the change. Post-v728 sample (7 conversations, measured 2026-11-09): bounded 14 (file-skim 9, rg-skim 5) against about 1,323 raw stages. Adoption is still negligible, so a larger change to agent-facing guidance is still the open problem.
 
 ## Single-file read batching nudge (daz-agentic PR #1364, merged eda7bd5, release v842)
 

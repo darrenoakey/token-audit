@@ -494,3 +494,10 @@ def test_live_skim_is_a_bounded_release_verification_operation():
     assert label == "shell:live-skim operation"
     adoption = analysis.helper_adoption([{"tool": "bash", "operation": label}])
     assert adoption["bounded_calls"] == {"live-skim": 1}
+
+
+def test_conv_skim_is_bounded_adoption_for_conversation_event_and_memory_reads():
+    label = analysis.operation("bash", {"command": "~/bin/conv-skim memory conv-abc --kind mistake --last 3"})
+    assert label == "shell:conv-skim memory"
+    adoption = analysis.helper_adoption([{"tool": "bash", "operation": label}])
+    assert adoption["bounded_calls"] == {"conv-skim": 1}
