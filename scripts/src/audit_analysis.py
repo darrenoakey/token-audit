@@ -33,6 +33,7 @@ COMMANDS = {
     "npm",
     "make",
     # bounded helpers: counting them makes adoption measurable in the same ranking
+    "source-skim",
     "file-skim",
     "rg-skim",
     "shell-skim",
@@ -521,6 +522,7 @@ def payload_segment(payload):
 # every report shows whether agents are actually moving to the helpers.
 GH_CI_RAW = {("run", "view"), ("run", "list"), ("pr", "view"), ("release", "list")}
 BOUNDED_PROGRAMS = {
+    "source-skim",
     "gh-ci-skim",
     "file-skim",
     "rg-skim",
