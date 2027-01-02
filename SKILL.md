@@ -777,11 +777,10 @@ repeated in full here`. Next largest injected kind: the sleep-wake text
 drill-down. Agents instead ran `grep -n "function NAME" app.js` plus a guessed
 `sed -n 'A,Bp' app.js` (audited 10-conversation sample: shell:sed 298 calls est 259,904,
 the largest operation; 118 `app.js` calls / 87,560 est tokens in conv-a9834aef2c72bf32,
-62 of those calls contained `sed -n`; calls can contain multiple ranges). The installed `file-skim` now accepts
+62 of those calls contained `sed -n`; calls can contain multiple ranges). PR #2802 adds to the agent PATH `file-skim`
 `--outline --grep REGEX` (keeps rows whose declaration line matches; the header states
 matching and total declarations) and `--outline --offset N` paging for one file, like
-`--items`. A truncated or paged outline ends with the exact next-page command and the
-unlimited `--max-chars 0` drill; a filter with no declaration match exits 1 naming the
+`--items`. A truncated or paged outline names its exact next-page command; a filter with no declaration match exits 1 naming the
 pattern. A navigation-only replay of conv-a9834aef2c72bf32 seq 389 found all four requested declaration lines in 505 chars versus 4,098 recorded chars for the original grep plus body read. These are not equivalent: retrieving function bodies adds calls and output, so equivalent-workflow savings and future adoption remain unmeasured. Adoption check
 next audit: count `file-skim --outline --grep/--offset` calls against raw
 `grep -n "function` plus `sed -n A,Bp` on `.js`/`.go` files.
