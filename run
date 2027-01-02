@@ -5,7 +5,9 @@ case "${1:-}" in
 deploy)
     # This checkout is the installed skill, so there is nothing to copy: prove
     # that its installed entry points start.
-    "$root/scripts/audit-conversations.sh" --help >/dev/null && exec "$root/scripts/live-skim" --help >/dev/null
+    "$root/scripts/audit-conversations.sh" --help >/dev/null &&
+        "$root/scripts/live-skim" --help >/dev/null &&
+        exec "$root/scripts/source-skim" --read sample '^func sample\(' "$root/scripts/src/testdata/source_skim.go" >/dev/null
     ;;
 *)
     exec "$root/scripts/run" "$@"

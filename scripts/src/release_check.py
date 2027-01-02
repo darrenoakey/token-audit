@@ -22,6 +22,7 @@ INPUTS = {
     "src/live_skim_process_test.py": LIVE_SKIM,
     "src/md_context_test.py": set(),
     "src/release_check_test.py": set(),
+    "src/source_skim_test.py": {"src/source_skim.py", "source-skim"},
 }
 # These independent, I/O-heavy suites must not wait for one another. The remainder
 # still uses default pytest discovery in a complete check, including new suites.
@@ -62,7 +63,7 @@ def check_targets(root, paths):
     known = INPUTS.keys() | set().union(*INPUTS.values())
     if sources - known or any(not (root / path).is_file() for path in sources):
         return None
-    lint = sorted(path for path in sources if path.endswith(".py") or path == "run")
+    lint = sorted(path for path in sources if path.endswith(".py") or path in {"run", "source-skim"})
     tests = sorted(test for test, inputs in INPUTS.items() if sources & (inputs | {test}))
     return lint, tests
 
@@ -81,8 +82,10 @@ def test_batches(root, tests):
 
 def check():
     targets = check_targets(ROOT, changed_paths(ROOT.parent))
-    lint, tests = targets if targets is not None else (["src", "run"], None)
-    scope = "complete" if tests is None else ", ".join(tests) or "docs/assets only (deploy still checks both CLIs)"
+    lint, tests = targets if targets is not None else (["src", "run", "source-skim"], None)
+    scope = (
+        "complete" if tests is None else ", ".join(tests) or "docs/assets only (deploy still checks the installed CLIs)"
+    )
     print(f"Release validation: {scope}", flush=True)
     if lint:
         for operation in (("check",), ("format", "--check")):

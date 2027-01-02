@@ -124,6 +124,14 @@ def test_gh_ci_polls_are_labelled_and_counted_against_gh_ci_skim():
     assert adoption["raw_calls"] == {"gh run view": 1, "gh pr view": 1, "gh release list": 1}
 
 
+def test_source_skim_is_counted_when_launched_by_its_installed_path():
+    command = "~/.agents/skills/token-audit/scripts/source-skim --read refresh 'function refresh' app.js"
+    operation = analysis.operation("bash", {"command": command})
+    assert operation.split()[0] == "shell:source-skim"
+    adoption = analysis.helper_adoption([{"tool": "bash", "operation": operation}])
+    assert adoption["bounded_calls"] == {"source-skim": 1}
+
+
 def test_helper_adoption_counts_bounded_and_raw_shell_calls():
     rows = [
         {"tool": "bash", "operation": "shell:file-skim operation"},

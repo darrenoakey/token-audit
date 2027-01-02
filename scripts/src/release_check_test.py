@@ -15,6 +15,8 @@ LIVE_SKIM_TESTS = ["src/live_skim_deadline_test.py", "src/live_skim_process_test
         ({"SKILL.md"}, ([], [])),
         ({"SKILL.md", "scripts/src/live_skim.py"}, (["src/live_skim.py"], LIVE_SKIM_TESTS)),
         ({"scripts/live-skim"}, ([], LIVE_SKIM_TESTS)),
+        ({"scripts/source-skim"}, (["source-skim"], ["src/source_skim_test.py"])),
+        ({"scripts/src/source_skim.py"}, (["src/source_skim.py"], ["src/source_skim_test.py"])),
         ({"scripts/run"}, (["run"], ["src/audit_test.py"])),
         (
             {"scripts/src/audit_api.py"},

@@ -19,6 +19,9 @@ Do not use `sed -n`, `cat` or `grep` for source or text reads. Use
 `file-skim FILE:START-END`, `file-skim --grep REGEX -C N FILE...` or `file-skim --tail N FILE...` (last N numbered lines; replaces raw `tail -n N FILE`) or `file-skim --head N FILE...` (first N numbered lines; replaces raw `head -n N FILE`, same budget and drill-down as `FILE:1-N`)
 for reads, and `~/bin/rg-skim PATTERN PATH...` for tree searches. In bash, never substitute raw `grep`/`rg` for a search: `rg-skim` provides complete counts, bounded match previews and exact paging, and accepts repeated `-e` patterns in one invocation. When context around a match is the point, use `rg-skim -C N PATTERN PATH...` instead of raw `grep -C` followed by a read around the match: context lines print with a `-` separator (matches `:`), overlapping blocks merge, and the whole block stays inside the same 4,000-char budget with the usual exact `--offset` paging. For searching known files, `file-skim --grep ... --hits` lists all matching lines with budgeted, exact drill-down; do not pipe raw search output through `head`, which may hide later matches. If the helper is unavailable or fails, report that explicitly rather than silently falling back to unbounded output. When several targets are known, pass them together to one `file-skim` invocation (it accepts multiple files and apportions a shared budget via `--max-total-chars`); use `file-skim --grep REGEX -C N FILE...` to get matches with context across several files in one call instead of a search followed by reads. Do not re-read an unchanged file/range: retain its numbered excerpt and drill only into exact omitted ranges. This cuts repeated helper round trips while preserving numbered evidence and explicit truncation.
 
+For declaration search with an optional exact body in one bounded result, use
+`~/.agents/skills/token-audit/scripts/source-skim [--read NAME] REGEX FILE` (see below).
+
 To find which files contain a pattern before reading them, the native `grep` tool with `output: "files"`
 (daz-agentic PR #997, released v488) returns each matching file with its exact match
 count and no line text in one call. Measured on the audited pattern (internal/api):
@@ -771,19 +774,31 @@ requests accumulated, and should contain `earlier user request(s), N characters 
 repeated in full here`. Next largest injected kind: the sleep-wake text
 (`You called the sleep tool (reason: ...)`, 46 messages / 39,457 chars in this sample).
 
-## `file-skim --outline --grep` / `--offset` paging (daz-agentic PR #2802, praxis 1398)
+## `source-skim`: locate declarations and optionally read one exact body (Praxis 1398)
 
-`file-skim --outline` filled its 4,000-character budget and showed 80 of 1,651 declarations, ending at line 1,736 of the canonical 27,653-line `ui/app.js`, leaving `--max-chars 0` (79 KB) as the only
-drill-down. Agents instead ran `grep -n "function NAME" app.js` plus a guessed
-`sed -n 'A,Bp' app.js` (audited 10-conversation sample: shell:sed 298 calls est 259,904,
-the largest operation; 118 calls mentioning `app.js` / 87,560 est tokens including other command stages in conv-a9834aef2c72bf32,
-62 of those calls contained `sed -n`; calls can contain multiple ranges). PR #2802 adds to the agent PATH `file-skim`
-`--outline --grep REGEX` (keeps rows whose declaration line matches; the header states
-matching and total declarations) and `--outline --offset N` paging for one file, like
-`--items`. A truncated or paged outline names its exact next-page command; a filter with no declaration match exits 1 naming the
-pattern. A navigation-only replay of conv-a9834aef2c72bf32 seq 389 found all four requested declaration lines in 505 chars versus 4,098 recorded chars for the original grep plus body read. These are not equivalent: retrieving function bodies adds calls and output, so equivalent-workflow savings and future adoption remain unmeasured. Adoption check
-next audit: count `file-skim --outline --grep/--offset` calls against raw
-`grep -n "function` plus `sed -n A,Bp` on `.js`/`.go` files.
+Use the installed helper when you need declaration locations, not arbitrary text matches:
+
+```sh
+~/.agents/skills/token-audit/scripts/source-skim 'removeNamedProvider|logoutSecretStore|confirmProviderRemoval|runProviderMutation' components/agentd3/ui/app.js
+~/.agents/skills/token-audit/scripts/source-skim --read refreshSessionListFromUser 'refreshSession' components/agentd3/ui/app.js
+```
+
+The regex matches `file-skim --outline`'s **lexical declaration rows**, with complete
+match counts, source line numbers, a bounded page and an exact quoted continuation.
+`--read NAME` additionally requests one exact Go or JavaScript function in the same
+call, using the installed `~/daz-agentic/current/daz/bin/daz file-skim --function`
+(same language/grammar limits). The helper requires that native installation; it
+does not use or downgrade to the older PATH `file-skim`.
+Use `Type.Method` for Go methods. Any body omissions retain the original drill-down;
+missing/excluded declarations return 1 and invalid input, unavailable exact bodies
+or failed reads return 2. For call sites or arbitrary text, use `rg-skim` or
+`file-skim --grep`: an outline is not an exhaustive parser or text search.
+
+The audit's largest operation was shell:sed (298 calls, 259,904 estimated payload
+tokens); 62 calls in `conv-a9834aef2c72bf32` combined or performed `sed -n` on
+`app.js`. Audit adoption check: compare `shell:source-skim` to raw `grep -n "function`
+plus `sed -n A,Bp` on `.js`/`.go` files. This route uses the already installed
+`file-skim`; it does not need an AgentD3 release or change that tool's syntax.
 
 ## Source navigation: `file-skim --function` / `--outline` named in the read guidance (daz-agentic PR #2090, 10 Dec 2026)
 
