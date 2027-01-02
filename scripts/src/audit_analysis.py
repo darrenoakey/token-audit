@@ -441,6 +441,7 @@ PAYLOAD_FIRST = (
     "ssh",
     "curl",
     "git",
+    "source-skim",
     "file-skim",
     "rg-skim",
     "shell-skim",

@@ -792,7 +792,16 @@ does not use or downgrade to the older PATH `file-skim`.
 Use `Type.Method` for Go methods. Any body omissions retain the original drill-down;
 missing/excluded declarations return 1 and invalid input, unavailable exact bodies
 or failed reads return 2. For call sites or arbitrary text, use `rg-skim` or
-`file-skim --grep`: an outline is not an exhaustive parser or text search.
+`file-skim --grep`: an outline is not an exhaustive parser or text search. If a
+very long path, regex and body cannot fit a single page, shorten the selector
+or request the exact body separately; the helper will not return a partial count.
+
+In a replay on the retained audited worktree, event `conv-a9834aef2c72bf32:389`
+found all four provider declarations in 466 characters of stdout (original
+recorded grep-plus-range output: 4,098 characters, including bodies). Event
+`:645` returned three matching declarations and the exact ten-line refresh body
+in 817 characters (original: 3,497 including extra JS and HTML context). One
+call each; these are narrower payloads, not equivalent-workflow savings.
 
 The audit's largest operation was shell:sed (298 calls, 259,904 estimated payload
 tokens); 62 calls in `conv-a9834aef2c72bf32` combined or performed `sed -n` on
