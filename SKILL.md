@@ -350,10 +350,18 @@ synthetic `No response requested.`).
    (`--line-chars 0 --max-chars 0`); failures exit 1 and incomplete pagination fails closed.
    Measured on the audited 2027-01-02 sample (10 conversations, 1,179 tool calls): 90
    event/memory-mining calls worth ~80k output-chars/4 proxy tokens, 66.6k of them in
-   conv-c40783d9acea3cd7's 70 calls. Replaying seven of those calls with conv-skim gave
-   0.5-4.7x smaller bounded outputs (for example `--errors` over three conversations:
-   10,548 -> 2,429 chars; filtered memory across four conversations: 4,656 -> 1,942 chars)
-   in one call each with drill-downs intact. The audit counts `shell:conv-skim` as bounded.
+   conv-c40783d9acea3cd7's 70 calls. Same-set replays with conv-skim (chars/4 proxy, not
+   billed): three-conversation memory `--last 4` 8,031 -> 2,238 chars; four-conversation
+   filtered memory 4,656 -> 1,942; `--errors` over three conversations 10,548 -> 2,429
+   (that original matched 48 rows by output text, while `--errors` selects 15 is_error
+   rows, so the drop includes fewer rows, not only formatting); `--max-chars 400` caps
+   any view including the drill notice. `--max-chars` is a total stdout budget across
+   all conversations (0 unlimited); drills preserve active filters. Limitations:
+   non-`--seq`/`--tail` queries fetch and filter the full event stream client-side, so
+   very large histories are slow (~18s for 1,841 events; the audit sample included
+   65k-317k-event conversations that must use `--seq`/`--tail` or memory); `~/bin` is
+   local-only with no remote; adoption in new conversations is not yet measured. The
+   audit counts `shell:conv-skim` as bounded.
    To find every match in a file without dropping later ones, use
    `file-skim --grep REGEX --hits FILE...` (or `gh-skim OWNER/REPO files --grep REGEX --hits PATH`).
    It lists every matching line number and text with no context, and any rows that
