@@ -25,7 +25,8 @@ def backend(*args: str) -> subprocess.CompletedProcess[str]:
 
 def outline(file: str) -> list[tuple[int, str]]:
     result = backend("--outline", "--max-chars", "0", "--max-line-chars", str(MAX_SOURCE), "--", file)
-    if result.returncode == 1 and result.stdout == f"NO_MATCH {file}: no outline declarations\n" and not result.stderr:
+    no_match = f"NO_MATCH {file}: no outline declarations\n"
+    if result.returncode == 1 and (result.stdout, result.stderr) in ((no_match, ""), ("", no_match)):
         return []
     header, _, rows = result.stdout.partition("\n")
     count = re.fullmatch(r"=== " + re.escape(file) + r" OUTLINE (?:1-\d+ of )?(\d+) (?:of |in )(\d+) lines ===", header)
@@ -73,6 +74,14 @@ def report(args: argparse.Namespace) -> tuple[int, str]:
     if args.offset >= len(matches):
         raise ValueError(f"offset {args.offset} is outside {len(matches)} matching declarations")
 
+    def next_page(offset: int) -> str:
+        cmd = [str(Path(sys.argv[0]).resolve()), "--offset", str(offset)]
+        # The exact body is already in this response. Paging only the outline
+        # avoids paying for the same source a second time.
+        return f"[Next declaration page: {shlex.join([*cmd, '--', args.pattern, args.file])}]\n"
+
+    start = args.offset
+    prefix = f"=== {args.file}: {len(matches)} of {len(rows)} outline declarations match {args.pattern!r} ===\n"
     body = ""
     if args.read:
         result = backend("--function", args.read, "--max-chars", str(BODY_BUDGET), "--", args.file)
@@ -82,33 +91,32 @@ def report(args: argparse.Namespace) -> tuple[int, str]:
             raise ValueError("source changed between outline and body retrieval")
         body = "\n" + result.stdout
 
-    def next_page(offset: int) -> str:
-        cmd = [str(Path(sys.argv[0]).resolve()), "--offset", str(offset)]
-        # The exact body is already in this response. Paging only the outline
-        # avoids paying for the same source a second time.
-        return f"[Next declaration page: {shlex.join([*cmd, '--', args.pattern, args.file])}]\n"
+    def locations(end: int) -> str:
+        return f"Showing {start + 1}-{end}; line numbers are source locations.\n"
 
-    start = args.offset
-    prefix = f"=== {args.file}: {len(matches)} of {len(rows)} outline declarations match {args.pattern!r} ===\n"
     limit = MAX_OUTPUT - len(prefix) - len(body)
     shown = []
     used = 0
+    best = start
+    tail = ""
     for index in range(start, len(matches)):
         n, text = matches[index]
         clipped = f"{text[:MAX_ROW]} [long line; drill at {n}]" if len(text) > MAX_ROW else text
         row = f"{n:>6}\t{clipped}\n"
-        if used + len(row) + len(next_page(index + 1)) + 65 > limit:
+        used += len(row)
+        end = index + 1
+        if used + len(locations(end)) > limit:
             break
         shown.append(row)
-        used += len(row)
-    if not shown:
+        continuation = next_page(end) if end < len(matches) else ""
+        if used + len(locations(end)) + len(continuation) <= limit:
+            best, tail = end, continuation
+    if best == start:
         raise ValueError(
-            "body or command metadata leaves no room for a declaration page; omit --read and use file-skim --function separately"
+            "body or command metadata leaves no room for a declaration page; shorten the path or regex, "
+            "or omit --read and use the installed daz file-skim --function separately"
         )
-    end = start + len(shown)
-    header = f"Showing {start + 1}-{end}; line numbers are source locations.\n"
-    tail = next_page(end) if end < len(matches) else ""
-    return 0, prefix + header + "".join(shown) + tail + body
+    return 0, prefix + locations(best) + "".join(shown[: best - start]) + tail + body
 
 
 def main() -> int:

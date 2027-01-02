@@ -65,6 +65,13 @@ def test_invalid_requests_are_not_empty_success(tmp_path):
         assert failed.returncode == 2 and not failed.stdout and error in failed.stderr
 
 
+def test_no_declarations_are_a_clean_no_match(tmp_path):
+    path = tmp_path / "empty.go"
+    path.write_text("package sample\n\n// No declarations.\n")
+    absent = run("anything", str(path))
+    assert absent.returncode == 1 and "no outline declaration matches" in absent.stdout and not absent.stderr
+
+
 def test_truncated_body_preserves_native_omission_evidence(tmp_path):
     path = tmp_path / "large.go"
     path.write_text(
