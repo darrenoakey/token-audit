@@ -773,10 +773,10 @@ repeated in full here`. Next largest injected kind: the sleep-wake text
 
 ## `file-skim --outline --grep` / `--offset` paging (daz-agentic PR #2802, praxis 1398)
 
-`file-skim --outline` filled its 4,000-character budget and stopped near line 1,721 of a 27,653-line `ui/app.js` with 1,651 declarations, leaving `--max-chars 0` (79 KB) as the only
+`file-skim --outline` filled its 4,000-character budget and showed 80 of 1,651 declarations, ending at line 1,736 of the canonical 27,653-line `ui/app.js`, leaving `--max-chars 0` (79 KB) as the only
 drill-down. Agents instead ran `grep -n "function NAME" app.js` plus a guessed
 `sed -n 'A,Bp' app.js` (audited 10-conversation sample: shell:sed 298 calls est 259,904,
-the largest operation; 118 `app.js` calls / 87,560 est tokens in conv-a9834aef2c72bf32,
+the largest operation; 118 calls mentioning `app.js` / 87,560 est tokens including other command stages in conv-a9834aef2c72bf32,
 62 of those calls contained `sed -n`; calls can contain multiple ranges). PR #2802 adds to the agent PATH `file-skim`
 `--outline --grep REGEX` (keeps rows whose declaration line matches; the header states
 matching and total declarations) and `--outline --offset N` paging for one file, like
